@@ -1,0 +1,6 @@
+# One Host row, named exactly like the package: the Host half registers the
+# three stock tools and owns the ledger file. No client row — this bundle has
+# no UI.
+- insert:
+    - id: stock-tracker
+      name: dsh-stock-tracker

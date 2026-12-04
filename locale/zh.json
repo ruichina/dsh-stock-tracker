@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "股票台账",
+    "description": "用三个 tool 把 A 股持仓记在本机台账 ~/.dsh/stock-tracker/ledger.json：stock_open 记录买入（同一代码重复买入按加权平均成本合并），stock_refresh 用实时行情或你传入的价格更新现价，ledger_view 查看持仓和组合合计。所有返回值都带着算好的 pnl 与 pnl_pct，其中 pnl_pct 是百分数：1.23 表示 +1.23%。代码是 6 位数字字符串，例如 000001。只有 stock_refresh 查行情时联网，台账文件留在本机，停用插件也不会删除。"
+  }
+}

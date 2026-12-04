@@ -1,0 +1,245 @@
+/**
+ * Scan smoke test — no network, no live ledger.
+ *
+ * Pins the three promises that must hold together:
+ * 1. the board filter is code, not prompt text (growth/STAR never survive);
+ * 2. the five dimensions are scored 0-2 server-side and sum without help;
+ * 3. the quote-source credential never leaves the local settings object.
+ */
+import assert from 'node:assert/strict'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'dsh-scan-test-'))
+
+const { installSchemasteryHook } = await import('./support/schemastery-hook.mjs')
+installSchemasteryHook()
+
+const {
+  isMainBoard,
+  scoreCapital,
+  scoreTrend,
+  scoreCatalyst,
+  scorePerformance,
+  scoreGlobal,
+  scan,
+} = await import('../lib/scan.js')
+const { resolveSettings, publicSettings } = await import('../lib/settings.js')
+
+let checks = 0
+let failed = 0
+
+function check(name, fn) {
+  try {
+    fn()
+    checks += 1
+    console.log(`  ok  ${name}`)
+  } catch (error) {
+    failed += 1
+    console.log(`  FAIL ${name}: ${error.message}`)
+  }
+}
+
+/* ---------- board filter ---------- */
+
+check('main board codes pass', () => {
+  for (const code of ['600519', '601318', '603288', '605499', '000001', '001979', '002594', '003816']) {
+    assert.equal(isMainBoard(code), true, code)
+  }
+})
+
+check('growth and STAR codes are rejected', () => {
+  for (const code of ['300750', '301236', '688981', '689009']) {
+    assert.equal(isMainBoard(code), false, code)
+  }
+})
+
+check('other exchanges and malformed codes are rejected', () => {
+  for (const code of ['430047', '830799', '900901', '200002', '60051', '6005190', '', 'abcdef', null, 600519]) {
+    assert.equal(isMainBoard(code), false, String(code))
+  }
+})
+
+/* ---------- scoring ---------- */
+
+check('capital: strong inflow scores 2, missing data scores 0', () => {
+  assert.equal(scoreCapital({ netInflows: [2e8, 2e8, 2e8], amounts: [1e9, 1e9, 1e9] }).score, 2)
+  assert.equal(scoreCapital({ netInflows: [1e7], amounts: [1e9] }).score, 0)
+  assert.equal(scoreCapital({}).score, 0)
+})
+
+check('trend: only 20 bars is not enough', () => {
+  const bars = Array.from({ length: 20 }, (_, i) => ({ close: 10 + i * 0.1 }))
+  assert.equal(scoreTrend({ klines: bars }).score, 0)
+  const enough = Array.from({ length: 21 }, (_, i) => ({ close: 10 + i * 0.1 }))
+  assert.equal(scoreTrend({ klines: enough }).score, 2)
+})
+
+check('catalyst: recent keyword 2, recent plain 1, stale 0', () => {
+  const now = Date.parse('2026-12-04T12:00:00Z')
+  assert.equal(scoreCatalyst({ announcements: [{ date: '2026-12-01', title: '预增公告' }], now }).score, 2)
+  assert.equal(scoreCatalyst({ announcements: [{ date: '2026-12-01', title: '董事会决议' }], now }).score, 1)
+  assert.equal(scoreCatalyst({ announcements: [{ date: '2026-11-01', title: '预增公告' }], now }).score, 0)
+})
+
+check('performance: strong 2, flat 1, weak 0', () => {
+  assert.equal(scorePerformance({ revenueYoy: 20, profitYoy: 25, roe: 15 }).score, 2)
+  assert.equal(scorePerformance({ revenueYoy: -5, profitYoy: 3, roe: 9 }).score, 1)
+  assert.equal(scorePerformance({ revenueYoy: -20, profitYoy: -30, roe: 2 }).score, 0)
+})
+
+check('global: both up 2, one side 1, both down 0', () => {
+  const up = [{ code: 'DJIA', changePct: 1 }, { code: 'NDX', changePct: 1 }, { code: 'SPX', changePct: 1 }, { code: 'HSI', changePct: 1 }]
+  assert.equal(scoreGlobal({ indices: up }).score, 2)
+  assert.equal(scoreGlobal({ indices: up.map((item) => (item.code === 'HSI' ? { ...item, changePct: -1 } : item)) }).score, 1)
+  assert.equal(scoreGlobal({ indices: up.map((item) => ({ ...item, changePct: -1 })) }).score, 0)
+})
+
+/* ---------- credential locality ---------- */
+
+check('publicSettings never carries the token', () => {
+  const settings = resolveSettings({ provider: 'tushare', tushareToken: 'SECRET-TOKEN-1234567890' })
+  assert.equal(settings.token, 'SECRET-TOKEN-1234567890')
+  const published = publicSettings(settings)
+  assert.equal(JSON.stringify(published).includes('SECRET-TOKEN'), false)
+  assert.equal(published.token, undefined)
+  assert.equal(published.tokenConfigured, true)
+})
+
+/* ---------- end-to-end scan against a stub market ---------- */
+
+const NOW = Date.parse('2026-12-04T12:00:00Z')
+
+function reply(value) {
+  return { ok: true, status: 200, json: async () => value }
+}
+
+function stubFetch(url) {
+  const text = String(url)
+  if (text.includes('getHQNodeData')) {
+    const base = [
+      { code: '600519', name: '贵州茅台', trade: '1600', changepercent: '2.5', amount: '9e9', turnoverratio: '1.1', per: '30', pb: '8' },
+      { code: '000001', name: '平安银行', trade: '12.5', changepercent: '1.2', amount: '5e9', turnoverratio: '2.0', per: '5', pb: '0.6' },
+      { code: '300750', name: '宁德时代', trade: '250', changepercent: '5.0', amount: '8e9', turnoverratio: '3.0', per: '40', pb: '9' },
+      { code: '688981', name: '中芯国际', trade: '90', changepercent: '4.0', amount: '7e9', turnoverratio: '2.5', per: '60', pb: '4' },
+      { code: '301236', name: '软通动力', trade: '40', changepercent: '3.0', amount: '3e9', turnoverratio: '4.0', per: '50', pb: '3' },
+      { code: '689009', name: '九号公司', trade: '50', changepercent: '2.0', amount: '2e9', turnoverratio: '2.2', per: '35', pb: '5' },
+      { code: '430047', name: '诺思兰德', trade: '10', changepercent: '1.0', amount: '1e8', turnoverratio: '1.0', per: '0', pb: '2' },
+    ]
+    return reply(base)
+  }
+  if (text.includes('kline/get')) {
+    const bars = Array.from({ length: 40 }, (_, i) => {
+      const close = 10 + i * 0.1
+      return `2026-10-${String((i % 28) + 1).padStart(2, '0')},${close},${close},${close},${close},100000,${close * 100000}`
+    })
+    return reply({ data: { klines: bars } })
+  }
+  if (text.includes('fflow')) {
+    return reply({ data: { klines: ['2026-12-01,500000000', '2026-12-02,400000000', '2026-12-03,300000000'] } })
+  }
+  if (text.includes('np-anotice')) {
+    return reply({ data: { list: [{ title: '关于回购公司股份的公告', notice_date: '2026-12-02 00:00:00', columns: [{ column_name: '重大事项' }] }] } })
+  }
+  if (text.includes('MAINFINADATA')) {
+    return reply({ result: { data: [{ REPORT_DATE_NAME: '2026-09-30', TOTALOPERATEREVETZ: '18', PARENTNETPROFITTZ: '22', ROEJQ: '12' }] } })
+  }
+  if (text.includes('ulist.np')) {
+    return reply({ data: { diff: [
+      { f12: 'DJIA', f14: '道琼斯', f2: '45000', f3: '0.8' },
+      { f12: 'NDX', f14: '纳斯达克100', f2: '21000', f3: '1.1' },
+      { f12: 'SPX', f14: '标普500', f2: '6000', f3: '0.6' },
+      { f12: 'HSI', f14: '恒生指数', f2: '20000', f3: '0.4' },
+    ] } })
+  }
+  throw new Error(`unexpected url: ${text}`)
+}
+
+const settings = resolveSettings({ provider: 'eastmoney', maxCandidates: 10, limit: 5 })
+const result = await scan({ settings, fetchImpl: stubFetch, now: NOW, limit: 5 })
+
+check('scan returns only main-board candidates', () => {
+  assert.ok(result.candidates.length > 0)
+  for (const candidate of result.candidates) {
+    assert.equal(isMainBoard(candidate.code), true, candidate.code)
+  }
+  assert.deepEqual(
+    result.candidates.map((candidate) => candidate.code).sort(),
+    ['000001', '600519'],
+  )
+})
+
+check('counts prove the exclusion happened server-side', () => {
+  assert.equal(result.counts.main_board, 2)
+  assert.deepEqual(result.counts.excluded_boards, { growth: 2, star: 2 })
+  assert.equal(result.market, 'main_board')
+})
+
+check('each candidate carries five 0-2 scores that sum to score_total', () => {
+  for (const candidate of result.candidates) {
+    const parts = Object.values(candidate.scores)
+    assert.equal(parts.length, 5)
+    for (const part of parts) {
+      assert.ok(part >= 0 && part <= 2, `score ${part}`)
+    }
+    assert.equal(parts.reduce((sum, part) => sum + part, 0), candidate.score_total)
+    for (const key of ['capital', 'trend', 'catalyst', 'performance', 'global']) {
+      assert.equal(typeof candidate.reasons[key], 'string')
+    }
+  }
+  const scores = result.candidates.map((candidate) => candidate.score_total)
+  assert.deepEqual(scores, [...scores].sort((a, b) => b - a))
+})
+
+check('each candidate explains its opportunity and its risk', () => {
+  for (const candidate of result.candidates) {
+    assert.ok(candidate.detail && typeof candidate.detail === 'object')
+    assert.ok(candidate.detail.opportunity.length > 0)
+    assert.ok(candidate.detail.risk.length > 0)
+    for (const line of [...candidate.detail.opportunity, ...candidate.detail.risk]) {
+      assert.equal(typeof line, 'string')
+      assert.ok(line.length > 4)
+    }
+    assert.ok(candidate.detail.opportunity.length <= 5)
+    assert.ok(candidate.detail.risk.length <= 4)
+  }
+})
+
+check('stub run leaks no credential and reports eastmoney needs none', () => {
+  assert.equal(JSON.stringify(result).includes('SECRET'), false)
+  assert.equal(result.provider, 'eastmoney')
+  assert.equal(result.credential, '不需要')
+})
+
+const tushareSettings = resolveSettings({ provider: 'tushare' })
+let tushareError = null
+try {
+  const withoutToken = await scan({ settings: tushareSettings, fetchImpl: stubFetch, now: NOW })
+  tushareError = new Error('expected scan to fail without a token')
+  void withoutToken
+} catch (error) {
+  tushareError = error
+}
+check('tushare mode refuses to invent a credential', () => {
+  assert.ok(tushareError !== null)
+  assert.match(String(tushareError.message), /凭证|token/i)
+  assert.equal(String(tushareError.message).includes('SECRET'), false)
+})
+
+const heldSettings = resolveSettings({ provider: 'eastmoney', maxCandidates: 20 })
+const heldOnly = await scan({
+  settings: heldSettings,
+  fetchImpl: stubFetch,
+  now: NOW,
+  holdings: [{ code: '600519', price: 1550, quantity: 200 }],
+  excludeHeld: true,
+})
+check('excludeHeld drops codes already held and counts them', () => {
+  assert.equal(heldOnly.exclude_held, true)
+  assert.equal(heldOnly.counts.held_hidden, 1)
+  assert.equal(heldOnly.candidates.some((row) => row.code === '600519'), false)
+})
+
+console.log(`\nscan smoke: ${checks} checks, ${failed} failed`)
+if (failed > 0) process.exitCode = 1

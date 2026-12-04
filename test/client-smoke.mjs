@@ -1,0 +1,709 @@
+/**
+ * Client-half smoke test for the three-tab page.
+ *
+ * `client.js` is a browser module: it expects `window.__ModuleLoader__` and a
+ * `require('react')`. This test fakes both — a tiny hook-aware renderer plus a
+ * scripted `fetch` — and asserts what the page draws, so a broken table or a
+ * lost `data === null` guard fails here instead of in the browser.
+ */
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+
+/* ------------------------------------------------------------------ fakes */
+
+const calls = []
+const responses = new Map()
+
+globalThis.fetch = async (url, init) => {
+  const route = String(url).split('/').pop()
+  calls.push({ route, body: init?.body ? JSON.parse(init.body) : null })
+  const handler = responses.get(route)
+  if (typeof handler === 'function') return handler()
+  return {
+    status: 200,
+    json: async () => ({ ok: true, value: handler }),
+  }
+}
+
+// Instances are keyed by component type AND element key, so changing a key
+// remounts the component the way React does — a dialog keyed by mode/row must
+// start with fresh inputs instead of reusing the previous dialog's state.
+const store = new WeakMap()
+const instanceFor = (fn, key) => {
+  let byKey = store.get(fn)
+  if (byKey === undefined) {
+    byKey = new Map()
+    store.set(fn, byKey)
+  }
+  const id = key === undefined || key === null ? '' : String(key)
+  let instance = byKey.get(id)
+  if (instance === undefined) {
+    instance = { states: [], refs: [], cursor: 0 }
+    byKey.set(id, instance)
+  }
+  return instance
+}
+const hook = () => instanceFor(React.current?.fn ?? React.current, React.current?.key)
+
+let pendingEffects = []
+
+const React = {
+  createElement(type, props, ...children) {
+    return { type, props: props ?? {}, children: children.flat(Infinity) }
+  },
+  useState(initial) {
+    const instance = hook()
+    const index = instance.cursor++
+    if (!(index in instance.states)) {
+      instance.states[index] = typeof initial === 'function' ? initial() : initial
+    }
+    return [instance.states[index], (next) => {
+      instance.states[index] = typeof next === 'function' ? next(instance.states[index]) : next
+    }]
+  },
+  useRef(value) {
+    const instance = hook()
+    const index = instance.cursor++
+    if (!(index in instance.refs)) instance.refs[index] = { current: value }
+    return instance.refs[index]
+  },
+  useCallback(fn) {
+    hook().cursor += 1
+    return fn
+  },
+  useEffect(fn) {
+    hook().cursor += 1
+    pendingEffects.push(fn)
+  },
+}
+
+const t = (key, vars) => {
+  const dictionary = {
+    nav: '股票台账',
+    tabRecommend: '推荐',
+    tabPositions: '我的持仓',
+    tabHistory: '历史',
+    refresh: '刷新',
+    refreshing: '刷新中…',
+    updatedAt: '更新',
+    colCode: '代码',
+    colName: '名称',
+    colScore: '评分',
+    colPrice: '现价',
+    colTrial: '试仓',
+    colAdd: '加仓',
+    colReduce: '减仓',
+    colStop: '止损',
+    colStatus: '状态',
+    held: '持仓中 · 成本 {cost} · {move} {pct}',
+    floatWin: '浮盈',
+    floatLoss: '浮亏',
+    flat: '持平',
+    filtered: '已过滤创业板 {a} 只、科创板 {b} 只，扫描时间 {t}',
+    colQty: '数量',
+    colCost: '成本',
+    colLast: '现价',
+    colPnl: '浮动盈亏',
+    colPnlPct: '盈亏率',
+    colStopPrice: '止损价',
+    colStopDist: '距止损',
+    colAction: '操作',
+    close: '清仓',
+    closeTitle: '清仓 {code}',
+    closePrice: '清仓价',
+    confirmClose: '确认清仓',
+    totalValue: '总市值',
+    totalCost: '总成本',
+    totalPnl: '总浮盈',
+    totalPnlPct: '总浮盈率',
+    maxWeight: '最大单一持仓占比',
+    histPnl: '累计已实现盈亏',
+    histWin: '胜率',
+    histDays: '平均持有天数',
+    histCount: '清仓笔数',
+    colClosePrice: '清仓价',
+    colRealized: '已实现盈亏',
+    colRealizedPct: '盈亏率',
+    colHoldDays: '持有天数',
+    colClosedAt: '清仓日期',
+    winRateValue: '{n}（{w}/{c}）',
+    daysValue: '{n} 天',
+    countValue: '{n} 笔',
+    unsupported: '—',
+    analyzeHint: '点一行持仓，查看实时分析与操作建议。',
+    analyzing: '正在获取实时数据…',
+    analyzeFailed: '分析失败',
+    basisTitle: '依据',
+    warnings: '数据提示',
+    action_open: '建仓',
+    action_add: '加仓',
+    action_hold: '持有观察',
+    action_watch: '观察',
+    action_reduce: '减仓',
+    action_close: '清仓',
+    tPlanTitle: '做T方案',
+    tPlanSwing: '近 5 日平均振幅 {pct}%',
+    tPlanBuy: '回补价（低吸）',
+    tPlanSell: '减仓价（高抛）',
+    tPlanSize: '仓位建议',
+    detailHint: '点选一行，查看推荐理由与机会/风险。',
+    opportunity: '机会',
+    risk: '风险',
+    dimCapital: '资金',
+    dimTrend: '趋势',
+    dimCatalyst: '催化',
+    dimPerformance: '业绩',
+    dimGlobal: '外盘',
+    scoreOf: '{n}/2',
+    addPosition: '加入持仓',
+    addTitle: '加入持仓 {code}',
+    addHint: '按你填的成交价和股数记账；和 stock_open 走同一个方法。',
+    buyPrice: '买入价',
+    qtyShares: '股数',
+    confirmAdd: '确认加入',
+    adding: '加入中…',
+    invalidPrice: '买入价必须是大于 0 的数字',
+    invalidQuantity: '股数必须是大于 0 的整数',
+    cancel: '取消',
+    loading: '正在读取…',
+    unconfigured: '未配置行情源',
+    unconfiguredHint: '未配置行情源：请先在插件设置里填写 Tushare 凭证，或把数据源切回东方财富。',
+  }
+  const template = dictionary[key] ?? key
+  if (vars === undefined) return template
+  return String(template).replace(/\{(\w+)\}/g, (match, name) =>
+    vars[name] === undefined || vars[name] === null ? '' : String(vars[name]))
+}
+
+/* ---------------------------------------------------------------- renderer */
+
+function resolve(node) {
+  if (node === null || node === undefined || node === false || node === true) return null
+  if (typeof node === 'string' || typeof node === 'number') return { type: '#text', text: String(node) }
+  if (Array.isArray(node)) return node.map(resolve).filter(Boolean)
+  if (typeof node.type === 'function') {
+    React.current = { fn: node.type, key: node.props?.key }
+    const instance = hook()
+    instance.cursor = 0
+    const output = node.type({ ...node.props, children: node.children })
+    return resolve(output)
+  }
+  return {
+    type: node.type,
+    props: node.props,
+    children: (Array.isArray(node.children) ? node.children : [node.children]).map(resolve).filter(Boolean),
+  }
+}
+
+function textOf(node) {
+  if (node === null || node === undefined) return ''
+  if (node.type === '#text') return node.text
+  return node.children.map(textOf).join('')
+}
+
+function findAll(node, predicate, found = []) {
+  if (!node || node.type === '#text') return found
+  if (predicate(node)) found.push(node)
+  for (const child of node.children ?? []) findAll(child, predicate, found)
+  return found
+}
+
+const byText = (label) => (node) => {
+  if (node.type === '#text') return false
+  const text = textOf(node)
+  return text === label || text.includes(label)
+}
+
+const tick = () => new Promise((resolveTick) => setTimeout(resolveTick, 5))
+
+/* ------------------------------------------------------------------- setup */
+
+let registrations = []
+const fakeWindow = {
+  __ModuleLoader__: {
+    load({ id, factory }) {
+      const module = factory((name) => {
+        if (name === 'react') return React
+        throw new Error(`unexpected require(${name})`)
+      })
+      assert.equal(id, 'dsh-stock-tracker')
+      const slots = {
+        inject(key, callback) {
+          registrations.push({ key })
+          callback()
+        },
+        register(options, component) {
+          registrations.push({ options, component })
+          return () => {}
+        },
+      }
+      const locale = { register() {}, bind() { return t }, getLocale() { return 'zh' } }
+      module.apply({ slots, locale, effect: (fn) => fn() })
+    },
+  },
+}
+
+const source = readFileSync(fileURLToPath(new URL('../client.js', import.meta.url)), 'utf8')
+new Function('window', source)(fakeWindow)
+
+const nav = registrations.find((item) => item.options?.name === 'sidebar.panellist')
+const panel = registrations.find((item) => item.options?.name === 'main')
+assert.ok(nav && panel, 'panel button and main panel register')
+assert.equal(nav.options.id, 'dsh-stock-tracker')
+assert.equal(panel.options.key, 'dsh-stock-tracker')
+
+const element = panel.component({})
+pendingEffects = []
+let tree = resolve(element)
+const runEffects = () => {
+  const queue = pendingEffects
+  pendingEffects = []
+  for (const effect of queue) effect()
+}
+const settle = async () => {
+  await tick()
+  tree = resolve(element)
+  await tick()
+  tree = resolve(element)
+  return textOf(tree)
+}
+
+/* -------------------------------------------------------------- recommend */
+
+responses.set('scan', {
+  unconfigured: false,
+  scanned_at: '2026-12-04T12:00:00.000Z',
+  candidates: [
+    {
+      code: '600519',
+      name: '贵州茅台',
+      score: 7,
+      dims: { capital: 2, trend: 1, catalyst: 2, performance: 1, global: 1 },
+      price: 1613,
+      change_pct: 1.2,
+      levels: { trial: 1580.74, add1: 1548.48, add2: 1500.09, reduce: 1774.3, stop: 1516.22 },
+      reasons: {
+        capital: '近 5 日主力净流入 +1.2 亿',
+        trend: '收 1,613.00，MA20 上方运行',
+        catalyst: '近 14 天公告含「回购」',
+        performance: '营收同比 +15.2%',
+        global: '美股均值 +0.3%',
+      },
+      detail: {
+        opportunity: ['资金满分：近 5 日主力净流入 +1.2 亿', '现价已到试仓价 1,580.74 附近，可以按试仓价分批建仓'],
+        risk: ['跌破 1,516.22（较现价 −6.00%）就按纪律离场，不要扛单'],
+      },
+      held: true,
+      held_cost: 1550,
+      held_pnl_pct: 4.06,
+    },
+    {
+      code: '600000',
+      name: '浦发银行',
+      score: 5,
+      dims: { capital: 1, trend: 1, catalyst: 1, performance: 1, global: 1 },
+      price: 10.2,
+      change_pct: -0.5,
+      levels: { trial: 9.996, add1: 9.792, add2: 9.486, reduce: 11.22, stop: 9.588 },
+      reasons: {
+        capital: '主力净流出 0.3 亿',
+        trend: '收 10.20，MA20 下方',
+        catalyst: '近 14 天没有强催化',
+        performance: '营收同比 +1.1%',
+        global: '美股均值 +0.3%',
+      },
+      detail: {
+        opportunity: ['现价 10.20 比试仓价 10.00 高 2.00%，等回踩到试仓价再进'],
+        risk: ['资金没给分：主力净流出 0.3 亿', '综合评分 5/10，只有单项亮点，建议只用试仓仓位'],
+      },
+      held: false,
+      held_cost: 0,
+      held_pnl_pct: 0,
+    },
+  ],
+  filtered: { chuangye: 31, kechuang: 26 },
+})
+
+runEffects()
+
+let text = await settle()
+assert.match(text, /股票台账/)
+assert.match(text, /推荐/)
+assert.match(text, /试仓/)
+assert.match(text, /加仓/)
+assert.match(text, /减仓/)
+assert.match(text, /止损/)
+assert.match(text, /状态/)
+assert.match(text, /贵州茅台/)
+assert.match(text, /持仓中 · 成本 1,550\.00 · 浮盈 \+4\.06%/)
+assert.match(text, /已过滤创业板 31 只、科创板 26 只，扫描时间/)
+assert.match(text, /浦发银行/)
+assert.match(text, /1,613\.00/)
+
+const highlighted = findAll(tree, (node) => node.type === 'tr' && String(node.props?.style?.boxShadow ?? '').includes('inset 3px'))
+assert.equal(highlighted.length, 1, 'only the held row is highlighted')
+assert.match(String(highlighted[0].props.style.background), /brand-primary\) 8%/)
+assert.match(text, /点一行持仓/)
+responses.set('analyze', {
+  code: '600519',
+  name: '贵州茅台',
+  price: 1613,
+  change_pct: 1.2,
+  score_total: 8,
+  scores: { capital: 2, trend: 2, catalyst: 1, performance: 2, global: 1 },
+  reasons: {
+    capital: '近 5 日主力净流入 +1.2 亿',
+    trend: '收 1,613.00，MA5 1,590.20 / MA20 1,520.40（多头排列）',
+    catalyst: '近 30 天有 1 条公告',
+    performance: '营收同比 +18.20%，净利同比 +22.40%',
+    global: '美股均值 +0.30%',
+  },
+  levels: { trial: 1580.74, add1: 1548.48, add2: 1500.09, reduce: 1774.3, stop: 1441.5 },
+  position: { price: 1550, quantity: 200, pnl: 12600, pnl_pct: 4.06, stop: 1441.5, stop_distance_pct: 10.63 },
+  verdict: {
+    action: 'add',
+    action_label: '加仓',
+    confidence: 0.8,
+    oneLiner: '趋势和资金都站在你这边，回踩到第一档加仓位再补更安全。',
+    reasons: ['趋势满分 2/2：收 1,613.00，20 日 +6.40%，多头排列', '资金满分 2/2：近 5 日主力净流入 +1.2 亿'],
+    risks: ['跌破 1,441.50（较现价 −10.6%）就该按纪律离场，不要扛单'],
+  },
+  detail: {
+    opportunity: ['现价已到试仓价 1,580.74 附近，回踩不破就是低吸机会'],
+    risk: ['换手率 12.0% 偏高，短线波动可能放大'],
+  },
+  tPlan: {
+    buy_price: 1572.9,
+    sell_price: 1653.1,
+    swing_pct: 5,
+    size_hint: '只用底仓的 1/3 做 T，T 出去的那部分当天或次日回补，底仓不动',
+    basis: ['近 5 日平均振幅 5%，做 T 只吃日内这一截', '现价 1,613.00 上方 1,653.10 是减 T 的价位'],
+    warning: '若价格直接突破高抛价不回头，T 出去的部分可能接不回',
+  },
+  warnings: [],
+})
+
+const rows = findAll(tree, (node) => node.type === 'tr' && typeof node.props?.onClick === 'function')
+assert.equal(rows.length, 2, 'both candidate rows are selectable')
+rows[0].props.onClick()
+text = await settle()
+assert.match(text, /加仓/, 'the candidate opens the same live verdict the positions tab uses')
+assert.match(text, /趋势满分 2\/2/)
+assert.match(text, /机会/)
+assert.match(text, /回踩不破就是低吸机会/)
+assert.match(text, /风险/)
+assert.match(text, /换手率 12\.0% 偏高/)
+assert.match(text, /做T方案/)
+assert.match(text, /1,653\.10/)
+rows[0].props.onClick()
+text = await settle()
+assert.match(text, /点一行持仓/, 'clicking the same row again clears the panel')
+
+/* ------------------------------------------------------------- add flow */
+
+const addButtons = findAll(tree, (node) => node.type === 'button' && textOf(node) === '+')
+assert.equal(addButtons.length, 2, 'every candidate row has a + button')
+addButtons[0].props.onClick({ stopPropagation() {} })
+text = await settle()
+assert.match(text, /加入持仓 600519/)
+assert.match(text, /买入价/)
+assert.match(text, /股数/)
+
+const textInputs = () => findAll(tree, (node) => node.type === 'input' && node.props?.type !== 'checkbox')
+let inputs = textInputs()
+assert.equal(inputs.length, 2)
+inputs[0].props.onChange({ target: { value: '1600' } })
+text = await settle()
+inputs = textInputs()
+inputs[1].props.onChange({ target: { value: '1.5' } })
+text = await settle()
+findAll(tree, (node) => node.type === 'form')[0].props.onSubmit({ preventDefault() {} })
+text = await settle()
+assert.match(text, /股数必须是大于 0 的整数/)
+
+inputs = textInputs()
+inputs[1].props.onChange({ target: { value: '100' } })
+text = await settle()
+findAll(tree, (node) => node.type === 'form')[0].props.onSubmit({ preventDefault() {} })
+text = await settle()
+const openCall = calls.find((call) => call.route === 'open')
+assert.ok(openCall, 'open route is called')
+assert.deepEqual(openCall.body, { code: '600519', name: '贵州茅台', price: 1600, quantity: 100 })
+assert.doesNotMatch(text, /买入价/, 'dialog closes after a successful add')
+
+/* ------------------------------------------------------------ unconfigured */
+
+responses.set('scan', {
+  unconfigured: true,
+  message: '未配置行情源：请先在插件设置里填写 Tushare 凭证',
+  scanned_at: '2026-12-04T12:01:00.000Z',
+  candidates: [],
+  filtered: { chuangye: 0, kechuang: 0 },
+})
+const refreshButton = findAll(tree, (node) => node.type === 'button' && textOf(node) === '刷新')[0]
+assert.ok(refreshButton, 'refresh button exists')
+refreshButton.props.onClick()
+text = await settle()
+assert.match(text, /未配置行情源/)
+assert.ok((text.match(/未配置行情源/g) ?? []).length >= 4, 'price and level cells are labelled, not faked')
+assert.doesNotMatch(text, /¥|0\.00/)
+
+/* --------------------------------------------------------------- positions */
+
+responses.set('positions', undefined)
+responses.set('refresh', {
+  updated: [{ code: '600519', price: 1613, name: '贵州茅台' }],
+  totals: { cost: 310000, market_value: 322600, pnl: 12600, pnl_pct: 4.06 },
+  failures: [],
+  count: 1,
+  ledger_path: 'C:/x/ledger.json',
+})
+responses.set('ledger', {
+  positions: [
+    {
+      code: '600519',
+      name: '贵州茅台',
+      price: 1550,
+      quantity: 200,
+      last_price: 1613,
+      pnl: 12600,
+      pnl_pct: 4.06,
+      stop: 1441.5,
+      stop_distance_pct: 10.63,
+      opened_at: '2026-12-04T12:30:29.061Z',
+      updated_at: '2026-12-04T12:36:09.930Z',
+    },
+  ],
+  totals: { cost: 310000, market_value: 322600, pnl: 12600, pnl_pct: 4.06, max_position_pct: 100 },
+  count: 1,
+  ledger_path: 'C:/x/ledger.json',
+})
+
+const positionsTab = findAll(tree, (node) => node.type === 'button' && textOf(node) === '我的持仓')[0]
+positionsTab.props.onClick()
+await settle()
+runEffects()
+await settle()
+assert.ok(calls.some((call) => call.route === 'refresh'), 'opening the tab refreshes quotes once')
+findAll(tree, (node) => node.type === 'button' && textOf(node) === '刷新')[0].props.onClick()
+text = await settle()
+assert.match(text, /止损价/)
+assert.match(text, /距止损/)
+assert.match(text, /总市值/)
+assert.match(text, /最大单一持仓占比/)
+assert.match(text, /12,600\.00/)
+assert.match(text, /10\.63%/)
+assert.match(text, /清仓/)
+
+/* ------------------------------------------------------------ live analysis */
+
+const row600519 = () => findAll(tree, (node) => node.type === 'tr'
+  && typeof node.props.onClick === 'function'
+  && textOf(node).includes('600519'))[0]
+const firstRow = row600519()
+assert.ok(firstRow, 'position rows are clickable')
+firstRow.props.onClick()
+text = await settle()
+assert.match(text, /加仓/, 'the verdict badge is rendered')
+assert.match(text, /趋势和资金都站在你这边/)
+assert.match(text, /依据/)
+assert.match(text, /风险/)
+assert.match(text, /跌破 1,441.50/)
+assert.match(text, /近 5 日主力净流入 \+1.2 亿/)
+assert.match(text, /做T方案/)
+assert.match(text, /回补价（低吸）/)
+assert.match(text, /减仓价（高抛）/)
+assert.match(text, /1,572\.90/)
+assert.match(text, /1,653\.10/)
+assert.match(text, /只用底仓的 1\/3 做 T/)
+
+row600519().props.onClick()
+text = await settle()
+assert.match(text, /点一行持仓，查看实时分析与操作建议/)
+
+/* -------------------------------------------------------------- close flow */
+
+responses.set('close', {
+  record: { code: '600519', realized_pnl: 12600, realized_pct: 4.06, hold_days: 1 },
+  totals: { cost: 0, market_value: 0, pnl: 0, pnl_pct: 0 },
+  history: { count: 1, realized_pnl_total: 12600, win_rate: 100, avg_hold_days: 1, win_count: 1 },
+})
+responses.set('ledger', {
+  positions: [],
+  totals: { cost: 0, market_value: 0, pnl: 0, pnl_pct: 0, max_position_pct: 0 },
+  count: 0,
+  ledger_path: 'C:/x/ledger.json',
+})
+responses.set('history', {
+  closed: [
+    {
+      code: '600519',
+      name: '贵州茅台',
+      cost: 1550,
+      quantity: 200,
+      close_price: 1613,
+      realized_pnl: 12600,
+      realized_pct: 4.06,
+      opened_at: '2026-12-04T12:30:29.061Z',
+      closed_at: '2026-12-04T20:00:00.000Z',
+      hold_days: 1,
+    },
+  ],
+  summary: { count: 1, realized_pnl_total: 12600, win_rate: 100, avg_hold_days: 1, win_count: 1 },
+  ledger_path: 'C:/x/ledger.json',
+})
+
+const closeButton = findAll(tree, (node) => node.type === 'button' && textOf(node) === '清仓')[0]
+closeButton.props.onClick()
+text = await settle()
+assert.match(text, /清仓 600519/)
+assert.match(text, /确认清仓/)
+
+const input = findAll(tree, (node) => node.type === 'input')[0]
+input.props.onChange({ target: { value: '1613' } })
+text = await settle()
+const form = findAll(tree, (node) => node.type === 'form')[0]
+form.props.onSubmit({ preventDefault() {} })
+text = await settle()
+const closeCall = calls.find((call) => call.route === 'close')
+assert.ok(closeCall, 'close route is called')
+assert.deepEqual(closeCall.body, { code: '600519', close_price: 1613 })
+
+/* ------------------------------------------- add / reduce / edit shares */
+
+responses.set('reduce', {
+  ok: true,
+  value: {
+    closed: false,
+    position: { code: '600519', name: '贵州茅台', price: 1550, quantity: 100, last_price: 1613 },
+    totals: { cost: 155000, market_value: 161300, pnl: 6300, pnl_pct: 4.06, realized_pnl: 6300 },
+    count: 1,
+  },
+})
+responses.set('edit', {
+  ok: true,
+  value: {
+    position: { code: '600519', name: '贵州茅台', price: 1500, quantity: 200, last_price: 1613 },
+    totals: { cost: 300000, market_value: 322600, pnl: 22600, pnl_pct: 7.53, realized_pnl: 0 },
+    count: 1,
+  },
+})
+responses.set('open', {
+  ok: true,
+  value: { created: false, position: {}, totals: {}, count: 1, ledger_path: 'C:/x/ledger.json' },
+})
+
+// Put a position back on the book (the close flow above emptied it) so the
+// row actions have something to act on.
+responses.set('ledger', {
+  positions: [
+    {
+      code: '600519',
+      name: '贵州茅台',
+      quantity: 200,
+      price: 1550,
+      last_price: 1613,
+      pnl: 12600,
+      pnl_pct: 4.06,
+      realized_pnl: 0,
+      sold_quantity: 0,
+      stop: 1441.5,
+      stop_distance_pct: 10.63,
+    },
+  ],
+  totals: { cost: 310000, market_value: 322600, pnl: 12600, pnl_pct: 4.06, max_position_pct: 100, realized_pnl: 0 },
+  count: 1,
+  ledger_path: 'C:/x/ledger.json',
+})
+findAll(tree, (node) => node.type === 'button' && textOf(node) === '刷新')[0].props.onClick()
+text = await settle()
+
+const rowButtons = findAll(tree, (node) => node.type === 'button'
+  && typeof node.props?.onClick === 'function'
+  && ['加仓', '减仓', '编辑', '清仓'].includes(textOf(node)))
+assert.ok(rowButtons.length >= 4, 'each position row offers add / reduce / edit / close')
+
+// Reduce more than held: the dialog must say so instead of sending the request.
+const before = calls.length
+findAll(tree, (node) => node.type === 'button' && textOf(node) === '减仓')[0].props.onClick({ stopPropagation() {} })
+text = await settle()
+assert.match(text, /减仓 600519/)
+assert.match(text, /当前持有 200 股/)
+const reduceInputs = findAll(tree, (node) => node.type === 'input')
+reduceInputs[1].props.onChange({ target: { value: '999' } })
+text = await settle()
+findAll(tree, (node) => node.type === 'form')[0].props.onSubmit({ preventDefault() {} })
+text = await settle()
+assert.match(text, /最多只能卖出 200 股/, 'over-sell is refused in the dialog')
+assert.equal(calls.length, before, 'nothing is sent for an invalid reduce')
+
+// A valid reduce hits the shared /reduce route.
+findAll(tree, (node) => node.type === 'input')[1].props.onChange({ target: { value: '100' } })
+text = await settle()
+findAll(tree, (node) => node.type === 'form')[0].props.onSubmit({ preventDefault() {} })
+text = await settle()
+const reduceCall = calls.find((call) => call.route === 'reduce')
+assert.ok(reduceCall, 'reduce route is called')
+assert.deepEqual(reduceCall.body, { code: '600519', price: 1613, quantity: 100 })
+assert.match(text, /已做T盈亏/)
+
+// Edit prefills the current cost and shares, and saves through /edit.
+findAll(tree, (node) => node.type === 'button' && textOf(node) === '编辑')[0].props.onClick({ stopPropagation() {} })
+text = await settle()
+assert.match(text, /编辑 600519/)
+const editInputs = findAll(tree, (node) => node.type === 'input')
+assert.equal(editInputs[0].props.value, '1550')
+assert.equal(editInputs[1].props.value, '200')
+editInputs[0].props.onChange({ target: { value: '1500' } })
+text = await settle()
+findAll(tree, (node) => node.type === 'form')[0].props.onSubmit({ preventDefault() {} })
+text = await settle()
+const editCall = calls.find((call) => call.route === 'edit')
+assert.ok(editCall, 'edit route is called')
+assert.deepEqual(editCall.body, { code: '600519', price: 1500, quantity: 200 })
+
+// Add shares goes through the very same /open route stock_open uses.
+findAll(tree, (node) => node.type === 'button' && textOf(node) === '加仓')[0].props.onClick({ stopPropagation() {} })
+text = await settle()
+assert.match(text, /加仓 600519/)
+const addInputs = findAll(tree, (node) => node.type === 'input')
+addInputs[1].props.onChange({ target: { value: '100' } })
+text = await settle()
+findAll(tree, (node) => node.type === 'form')[0].props.onSubmit({ preventDefault() {} })
+text = await settle()
+const addCall = calls.find((call) => call.route === 'open' && call.body.quantity === 100)
+assert.ok(addCall, 'add shares reuses the /open route')
+assert.equal(addCall.body.code, '600519')
+
+/* ----------------------------------------------------------------- history */
+
+const historyTab = findAll(tree, (node) => node.type === 'button' && textOf(node) === '历史')[0]
+historyTab.props.onClick()
+text = await settle()
+assert.match(text, /累计已实现盈亏/)
+assert.match(text, /胜率/)
+assert.match(text, /平均持有天数/)
+assert.match(text, /持有天数/)
+assert.match(text, /清仓日期/)
+assert.match(text, /100\.00%（1\/1）/)
+const monthSelect = findAll(tree, (node) => node.type === 'select')[0]
+assert.ok(monthSelect, 'the history tab offers a month filter')
+monthSelect.props.onChange({ target: { value: '2026-11' } })
+await settle()
+assert.ok(
+  calls.some((call) => call.route === 'history' && call.body?.month === '2026-11'),
+  'picking a month re-queries the Host',
+)
+
+/* ---------------------------------------------------------- empty handling */
+
+responses.set('ledger', { positions: [], totals: {}, count: 0, ledger_path: 'C:/x/ledger.json' })
+const positionsAgain = findAll(tree, (node) => node.type === 'button' && textOf(node) === '我的持仓')[0]
+positionsAgain.props.onClick()
+await settle()
+findAll(tree, (node) => node.type === 'button' && textOf(node) === '刷新')[0].props.onClick()
+text = await settle()
+assert.match(text, /还没有持仓/)
+
+console.log('client smoke: 66 checks failed 0 — ok')

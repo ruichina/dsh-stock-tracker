@@ -1,0 +1,254 @@
+# dsh-stock-tracker
+
+DeepSeek Harness 插件：把 A 股持仓记到本地台账，用五个 tool 读写、扫描候选、清仓，并在左侧面板列里
+提供一个「股票台账」页面（推荐 / 我的持仓 / 历史 三个 tab）。
+
+台账固定存放在 `~/.dsh/stock-tracker/ledger.json`（`DSH_STOCK_TRACKER_LEDGER` 可覆盖，
+只给测试用）。
+
+## 界面
+
+点左侧面板列的「股票台账」图标（`sidebar.panellist`，order 5）。入口只注册一次，页面里的三个
+tab 是**同一页面内的状态切换**，没有额外 slot。窗口多宽表格就多宽，不做居中留白。
+
+- **推荐**（默认）：拉 `POST /api/dsh-stock-tracker/scan`，列出代码 / 名称 / 评分 / 现价 / 试仓 / 加仓 / 减仓 / 止损 / 状态；点任意一行，同样会拉 `POST /api/dsh-stock-tracker/analyze` 做一次实时分析（结论、依据、机会、风险、做 T 方案），和「我的持仓」点开看到的是同一套规则。
+  试仓 / 加仓 / 减仓 / 止损 / 状态。命中已有持仓的候选整行高亮（品牌色 8% 底色 + 左侧 3px
+  竖条），状态列写「持仓中 · 成本 X · 浮盈/浮亏 Y%」。表格下方灰字给出
+  「已过滤创业板 N 只、科创板 M 只，扫描时间」。行情源未配置时价格与价位列一律显示
+  「未配置行情源」，不填假数字。
+  点选任意一行，表格下方展开该股的「为什么推荐它」：五维得分与每维理由、机会清单、
+  风险清单（都由 Host 在 `describeCandidate()` 里算好并随 `/scan` 返回），以及五档价位。
+  再点同一行收起。选中行底色加深到品牌色 14%，持仓行左侧的 3px 竖条始终保留。
+  表底右侧有「只看未持仓」勾选框：勾上会带着 `exclude_held: true` 重新调 `/scan`，
+  持仓的候选在服务端就被剔掉（计数写在 `counts.held_hidden`），页面不会自己过滤。
+  每行末尾还有一个「+」按钮：弹窗里手动填买入价与股数（价格默认取现价），确认后调
+  `POST /api/dsh-stock-tracker/open`，与 `stock_open` 落到**同一个** `StockLedger.open()`，
+  六位代码、价格、股数的校验都在这一个方法里，工具和页面不会各算各的。
+- **我的持仓**：拉 `POST /api/dsh-stock-tracker/ledger`，多出止损价（成本 × 0.93）与
+  距止损百分比两列；表底汇总总市值 / 总成本 / 总浮盈 / 总浮盈率 / 最大单一持仓占比；
+  每行四个按钮，弹窗里的校验失败（价格为空、股数不是正整数、减仓超过持有）会直接把错误
+  写在弹窗里，不会静默失败：
+  - **加仓**：填成交价与股数 → `POST /api/dsh-stock-tracker/open`（与 `stock_open` 同一个方法，成本按加权平均重算）；
+  - **减仓**：卖出部分股份 → `POST /api/dsh-stock-tracker/reduce`（与 `stock_reduce` 同一方法）。成本均价不动，
+    这一笔的已实现盈亏累加到持仓上，表格里多一列「已做T盈亏」，表底汇总也有「已做T盈亏」合计；
+  - **编辑**：修正成本价与股数 → `POST /api/dsh-stock-tracker/edit`（与 `stock_edit` 同一方法），
+    只改这两个字段，已实现盈亏不动，止损价跟着新成本重算；
+  - **清仓**：弹窗输入清仓价 → `POST /api/dsh-stock-tracker/close`。
+  进入这个 tab 时会自动调一次 `POST /api/dsh-stock-tracker/refresh`（与 `stock_refresh` 共用 `refreshPositions()`），
+  所以现价与浮盈是当天的，而不是上次 `stock_refresh` 留下的旧值。
+  点任意一行，下方会拉 `POST /api/dsh-stock-tracker/analyze` 给出实时结论（建仓 / 加仓 /
+  持有观察 / 观察 / 减仓 / 清仓）、依据、风险、价位与**做T方案**（回补价 / 减仓价 / 用多少仓位），
+  规则见文末「实时分析规则」。
+- **历史**：拉 `POST /api/dsh-stock-tracker/history`，顶部四张卡（累计已实现盈亏、胜率、
+  平均持有天数、清仓笔数），下面是代码 / 名称 / 成本 / 清仓价 / 数量 / 已实现盈亏 / 盈亏率 /
+  持有天数 / 清仓日期。表顶有月份下拉：选中某个月会把 `{ month: "YYYY-MM" }` 发给 Host，
+  返回的行与四张卡都只统计这一个月（胜率等汇总仍由 Host 算，页面不重复实现）。
+
+数字口径：**红涨绿跌**（A 股习惯），金额千分位两位小数，涨跌幅带正负号。页面只负责格式化，
+盈亏、止损、清仓成本全部由 Host 计算（`/close` 与 `stock_close` 复用同一个
+`StockLedger.close()`，没有第二套算法）。
+
+## Tools
+
+| Tool | 入参 | 作用 |
+| --- | --- | --- |
+| `stock_open` | `code`、`price`、`quantity`，可选 `name` | 校验 6 位代码后记录一笔买入；同一代码按成交量加权平均成本合并。返回算好的 `pnl` / `pnl_pct`。 |
+| `stock_refresh` | 可选 `code`、`price` | 刷新现价并重算 `pnl` / `pnl_pct`。传 `price` 时离线更新；不传则联网抓行情（东方财富，失败回退腾讯）。省略 `code` 刷新全部持仓。 |
+| `ledger_view` | 可选 `code` | 查看持仓与组合合计：`cost`、`market_value`、`pnl`、`pnl_pct`。 |
+| `stock_scan` | `market`（只接受 `main_board`），可选 `limit` | 扫描主板候选并在服务端打 0–2 分；每条带 `scores` / `reasons` / `levels` / `detail.opportunity` / `detail.risk`，返回按总分排序的列表。 |
+| `stock_close` | `code`、`close_price` | 清仓：从持仓移除、写入 `closed`，返回 `realized_pnl` / `realized_pct` / `hold_days`；和页面清仓按钮走同一个方法。 |
+| `stock_reduce` | `code`、`price`、`quantity` | 减仓（做T的高抛）：成本均价不变，这一笔的已实现盈亏累加到持仓的 `realized_pnl`；卖光时自动写入一条 `closed`（含累计已实现盈亏）。和页面「减仓」同一方法。 |
+| `stock_edit` | `code`、`price`、`quantity` | 修正成本价与股数（修错用），不动现金也不影响已实现盈亏；和页面「编辑」同一方法。 |
+
+约定：
+
+- `code` 是 6 位数字**字符串**，必须带前导零（`000001`，不是 `1`）。
+- `price` 是每股价格，`quantity` 是正整数股数。
+- `pnl = (last_price - price) * quantity`，`pnl_pct = (last_price - price) / price * 100`。
+- `pnl_pct` 是百分比数值：`1.23` 表示 +1.23%。
+- 所有 `pnl` / `pnl_pct` 都由服务端现算，调用方不需要自己算，也不会读到和价格字段不一致的旧值。
+- 新仓位 `last_price = price`（浮盈为 0）；重复建仓保留已有 `last_price`。
+- 只更新已存在的持仓；`stock_refresh` 不会凭空建仓。
+- 并发调用通过进程内队列串行化，落盘用「临时文件 + rename」，不会写坏文件。
+- 台账不是合法 JSON 时直接报错，不会被静默覆盖。
+- 做T的账：`stock_reduce` 只把「卖出的那些股」的盈亏记到持仓的 `realized_pnl`（同时累加
+  `sold_quantity`），成本均价不变；之后再 `stock_open` 低价买回，就能看到这轮 T 到底赚没赚。
+  卖光时写入的 `closed` 记录里 `quantity` 是这一轮累计卖出的股数，`realized_pnl` 是各腿之和。
+- 清仓收益 `realized_pnl = (close_price - cost) * quantity`，`realized_pct` 以成本为基数，
+  `hold_days` 至少为 1；没有该代码持仓时 `stock_close` 与 `/close` 都返回明确错误。
+
+## 台账格式
+
+```json
+{
+  "version": 1,
+  "updated_at": "2026-12-04T12:30:00.000Z",
+  "positions": [
+    {
+      "code": "600519",
+      "name": "贵州茅台",
+      "price": 1550,
+      "quantity": 200,
+      "last_price": 1613,
+      "pnl": 12600,
+      "pnl_pct": 4.06,
+      "opened_at": "2026-12-04T12:00:00.000Z",
+      "updated_at": "2026-12-04T12:30:00.000Z"
+    }
+  ],
+  "closed": [
+      {
+        "code": "000001",
+        "name": "平安银行",
+        "cost": 11.5,
+        "quantity": 1000,
+        "close_price": 12.19,
+        "realized_pnl": 690,
+        "realized_pct": 6,
+        "opened_at": "2026-12-04T12:00:00.000Z",
+        "closed_at": "2026-12-05T02:00:00.000Z",
+        "hold_days": 1
+      },
+  ]
+}
+
+旧文件没有 `closed` 字段也能读（当作空数组），下次写入时补齐。
+```
+
+## 扫描（stock_scan）
+
+只出主板，是三件事一起做出来的：
+
+1. **板块过滤在代码里，不在提示词里**。`lib/scan.js` 的 `isMainBoard()` 是唯一闸门：
+   只放过 `600/601/603/605` 与 `000/001/002/003` 开头的六位代码，`300xxx / 301xxx`（创业板）
+   与 `688xxx / 689xxx`（科创板）在合并候选池时就被丢掉，最终候选列表前还会再过滤一次。
+   `market` 的取值域只有 `["main_board"]`，没有"创业板"这个选项可以传。
+2. **打分在服务端**，五个维度各 0–2 分，合计 0–10：
+
+   | 维度 | 依据 | 2 分 | 1 分 | 0 分 |
+   | --- | --- | --- | --- | --- |
+   | 资金 | 近 5 日主力净流入 / 近 5 日成交额 | ≥ 8% | ≥ 2% | 其余或缺数据 |
+   | 趋势 | 收盘价与 MA5/MA20、20 日涨幅 | 收在 MA20 上方且 MA5 > MA20 且 20 日涨 | 仅站上 MA20 | 跌破 MA20 |
+   | 催化 | 近 14 天公告 | 命中预增/中标/回购/增持/分红/重组/涨价等关键词 | 有公告但无强催化 | 近 14 天无公告 |
+   | 业绩 | 最新报告期营收同比、净利同比、ROE | 净利 > 15% 且营收正增长且 ROE > 10% | 净利 > 0 或 ROE > 8% | 其余或缺数据 |
+   | 外盘 | 美股三大均值与恒生当日涨跌 | 两边都涨 | 一边涨 | 都跌或缺数据 |
+
+   每个候选都带 `scores`（五项分值）、`reasons`（五项理由）和 `score_total`，
+   调用方不需要再做任何加总或排序。
+3. **行情凭证只在 Host 设置里**。见下一节。
+
+返回里还有 `counts`（含 `excluded_boards: { growth, star }`，用来核对过滤确实发生）、
+`global`（外盘快照）、`warnings`、`scoring`（评分口径）与 `disclaimer`。
+
+## 行情源设置（凭据不进模型上下文）
+
+设置走宿主 settings schema（`export const Config`，schemastery 定义，字段带默认值与说明）：
+
+| 字段 | 默认 | 说明 |
+| --- | --- | --- |
+| `provider` | `eastmoney` | `eastmoney` 免费无凭据；`tushare` 需要 token。 |
+| `tushareToken` | 空 | 声明为 `role: 'secret'`；只在磁盘文件或环境变量里，不出现在任何 tool 返回值中。 |
+| `tushareTokenEnv` | `TUSHARE_TOKEN` | 从这个环境变量读 token。 |
+| `maxCandidates` | 20 | 进入打分的候选数（4–60）。 |
+| `limit` | 10 | 默认返回条数（1–30）。 |
+| `timeoutMs` | 9000 | 单个上游请求超时（2000–30000）。 |
+
+优先级：环境变量 > `~/.dsh/stock-tracker/settings.json` > 插件条目配置 > 默认值。
+token 在内存里是**不可枚举**属性，`JSON.stringify` 带不出去；对外只暴露
+`tokenConfigured` 与 `tokenSource`（`env:NAME` / `file` / `none`）。
+面板和 tool 都不会把 token 原样打出来，上游报错也会先做 `redact()` 再抛出。
+
+`stock_scan` 只接受 `market`（枚举）和 `limit` 两个参数，没有任何"传 key"的口子。
+
+宿主侧已经能读到这份 schema（`cordis_inspect_query` 的 Config 提供者把条目状态报成
+`schema`，`tushareToken` 带 `x-cordis.role: "secret"`）。另外还有一个只读的
+`/api/dsh-stock-tracker/settings`（GET 返回脱敏后的生效配置；POST 仅接受同源写入并
+落盘到 `settings.json`）。
+
+## 安装 / 更新
+
+包本身是标准的 DSH bundle：`dsh.bundle.patch` 指向 `cordis.patch.yml`，其中插入一行
+`stock-tracker`。
+
+一律用 plugin manager 安装，不要绕过它直接改 profile 的 `package.json` 或跑 `pnpm add`
+（profile 有 lockfile 供应链校验，手改容易被拦）。
+
+**正式安装：装成 profile 里的独立副本**（不依赖本工作区，工作区删了也照跑）。
+先打包到 profile 之外的目录，再用 tarball 安装：
+
+```bash
+npm pack --pack-destination "C:/Users/wangzr/.dsh/local-bundles"
+```
+
+```
+plugin_manager install_bundle registry="https://registry.npmjs.org" \
+  target="C:/Users/wangzr/.dsh/local-bundles/dsh-stock-tracker-0.13.0.tgz"
+```
+
+装好后 profile 的依赖是 `file:.../dsh-stock-tracker-0.5.1.tgz`，`node_modules/dsh-stock-tracker`
+是真实目录（不是软链）。
+
+**改了代码怎么更新**：先抬 `package.json` 的 `version`（同版本会 `already-installed`），重新
+`npm pack`，必要时 `plugin_manager remove_bundle target=dsh-stock-tracker` 再装新的 tgz。
+注意 profile 的 lockfile 记着 tgz 路径，所以这个 tarball 别删。装完（以及改过 `client.js`
+之后）要重启桌面应用：Client 半的模块图在启动时装配，刷新页面未必够。
+
+**开发迭代**（改完只需重载插件，不用重打包）：用软链方式装
+
+```
+plugin_manager install_bundle target="E:/DSH-Plugin/dsh-stock-tracker"
+```
+
+软链装的话，改 `index.js` / `lib/*.js` 后要么重新 enable 插件，要么重启 Host 才生效；只改
+`README.md`、`locale/`、`icon.svg` 这类非运行时代码不影响已加载的 tool。
+
+### 一个容易踩的坑：`peerDependencies`
+
+运行时会为插件把 `@deepseek-ai/*` 解析到 DSH 安装目录里的实现。**软链安装的插件**只有在
+自己的 `package.json` 里把用到的宿主包声明为 `peerDependencies` 时才会走这条解析路径：
+
+```json
+"peerDependencies": {
+  "@deepseek-ai/dsh-tools": "*"
+}
+```
+
+漏了这条，软链安装时启动会报 `Cannot find package '@deepseek-ai/dsh-tools' imported from ...index.js`
+（profile 的 `node_modules` 里没有这些包，它们是打包在 `app.asar` 里的）。pnpm 对软链安装会给出
+一条 "will not resolve the peer dependencies" 的警告，这里可以忽略——宿主包本来就不该被安装到
+profile 里。
+
+装在 profile 内部（tarball / registry 安装）的副本走的是另一条解析路径，不声明 peer 也能跑，
+但保留这条声明无害，两种安装方式通用。
+
+跑测试（不联网、不碰真实台账；页面用假的 React / fetch 驱动）：
+
+```bash
+npm test   # ledger 19 + client 24 + route 19 + scan 14
+```
+
+## 实时分析规则
+
+`lib/analyze.js` 把五维打分（资金、趋势、催化、业绩、外盘各 0–2 分）折叠成一条可执行结论，每条都带 why：
+
+| 条件（按优先级） | 结论 | 置信度 |
+| --- | --- | --- |
+| 现价 ≤ 止损（持仓为成本 × 0.93） | 清仓 | 0.9 |
+| 浮亏 ≤ -5% 且趋势或资金为 0 | 清仓 | 0.75 |
+| 五维合计 ≤ 3 | 清仓 | 0.65 |
+| 趋势 = 0 且资金 = 0 | 减仓 | 0.6 |
+| 趋势 = 2 且资金 = 2（合计 ≥ 7） | 已持仓：加仓；未持仓：建仓 | 0.8 |
+| 合计 ≤ 5 且浮盈 ≥ 10% | 减仓 | 0.55 |
+| 合计 ≥ 6 | 持有观察 | 0.5 |
+| 其余 | 观察 | 0.4 |
+
+页面与 `POST /analyze` 共用同一份代码，所以页面上的结论就是 agent 会拿到的结论。
+
+### 做T方案（只对已持仓给）
+
+`buildTPlan()` 用实时价与最近 5 根日线的平均振幅构造一档高抛 / 一档低吸：
+
+- 振幅 `swing = clamp(近 5 日 (high − low) / close 的均值, 1.2%, 6%)`，高抛价 = 现价 × (1 + swing/2)，低吸价 = 现价 × (1 − swing/2)。
+- 建议只用底仓的 1/3 做 T，底仓不动；做 T 只降成本，不改方向判断。
+- 收盘价跌破止损（成本 × 0.93）就按纪律清仓，不做 T。
+- 明确写出「突破高抛价不回头只是少赚，不会伤本金」，避免把做 T 变成追涨。
