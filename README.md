@@ -53,7 +53,7 @@ tab 是**同一页面内的状态切换**，没有额外 slot。窗口多宽表�
 | Tool | 入参 | 作用 |
 | --- | --- | --- |
 | `stock_open` | `code`、`price`、`quantity`，可选 `name` | 校验 6 位代码后记录一笔买入；同一代码按成交量加权平均成本合并。返回算好的 `pnl` / `pnl_pct`。 |
-| `stock_refresh` | 可选 `code`、`price` | 刷新现价并重算 `pnl` / `pnl_pct`。传 `price` 时离线更新；不传则联网抓行情（东方财富，失败回退腾讯）。省略 `code` 刷新全部持仓。 |
+| `stock_refresh` | 可选 `code`、`price` | 刷新现价并重算 `pnl` / `pnl_pct`。传 `price` 时离线更新；不传则联网抓行情（腾讯，失败回退新浪、再回退东方财富）。省略 `code` 刷新全部持仓。 |
 | `ledger_view` | 可选 `code` | 查看持仓与组合合计：`cost`、`market_value`、`pnl`、`pnl_pct`。 |
 | `stock_scan` | `market`（只接受 `main_board`），可选 `limit` | 扫描主板候选并在服务端打 0–2 分；每条带 `scores` / `reasons` / `levels` / `detail.opportunity` / `detail.risk`，返回按总分排序的列表。 |
 | `stock_close` | `code`、`close_price` | 清仓：从持仓移除、写入 `closed`，返回 `realized_pnl` / `realized_pct` / `hold_days`；和页面清仓按钮走同一个方法。 |
@@ -142,19 +142,20 @@ tab 是**同一页面内的状态切换**，没有额外 slot。窗口多宽表�
 
 ### 数据源与容错
 
-行情分散在几个接口上，其中一个在部分网络下会被对端直接掐连接（`UND_ERR_SOCKET`），所以每条腿都有备源，备源生效时会往 `warnings` 写一条「改用 XX 数据源」：
+行情分散在三个免费公开渠道上：**腾讯 `qt.gtimg.cn` / `web.ifzq.gtimg.cn` 首选，新浪 `hq.sinajs.cn` / `money.finance.sina.com.cn` 备选，东方财富做兜底**。每条腿都有备源，备源生效时会往 `warnings` 写一条「改用 XX 数据源」，不会假装数据是首选给的。
 
-| 数据 | 首选 | 备源 |
-| --- | --- | --- |
-| 候选池 | 新浪涨幅榜 + 成交额榜（各 80 只） | — |
-| 日线（趋势、振幅） | 东方财富 `push2his` 日 K | 新浪 `CN_MarketData.getKLineData`（成交额用收盘价 × 成交量折算） |
-| 主力资金 | 东方财富 `fflow/kline` | 东方财富 `fflow/daykline` |
-| 公告 | 东方财富公告接口 | — |
-| 财务 | 东方财富 F10 主要指标 | — |
-| 外盘 | 东方财富 `ulist` 快照（道指/纳指/标普/恒指/日经） | — |
+| 数据 | 首选 | 备源 | 兜底 |
+| --- | --- | --- | --- |
+| 实时价 | 腾讯 `qt.gtimg.cn/q=` | 新浪 `hq.sinajs.cn/list=`（必须带 Referer，否则回 `Kinsoku jikou desu!`） | 东方财富 `stock/get` |
+| 日线（趋势、振幅） | 腾讯 `fqkline/get`（前复权，成交额按 收盘价 × 手数 × 100 折算） | 新浪 `CN_MarketData.getKLineData` | 东方财富 `push2his` 日 K |
+| 候选池 | 新浪涨幅榜 + 成交额榜（各 80 只） | — | — |
+| 主力资金 | 东方财富 `fflow/daykline`（腾讯 `ff_` 返回 `pv_none_match`，没有可用公开接口） | 东方财富 `fflow/kline` | — |
+| 公告 | 东方财富公告接口 | — | — |
+| 财务 | 东方财富 F10 主要指标 | — | — |
+| 外盘 | 东方财富 `ulist` 快照（道指/纳指/标普/恒指/日经） | — | — |
 
 缺哪条腿，对应维度就记 0 分并在 `reasons` 里说明（例如「日线不足 21 根，趋势无法判定」），
-不会用假数字凑分；`warnings` 会指明是哪个接口不可用。
+不会用假数字凑分；`warnings` 会指明是哪个接口不可用、最终用了谁。
 
 ## 行情源设置（凭据不进模型上下文）
 
@@ -198,7 +199,7 @@ npm pack --pack-destination "C:/Users/wangzr/.dsh/local-bundles"
 
 ```
 plugin_manager install_bundle registry="https://registry.npmjs.org" \
-  target="C:/Users/wangzr/.dsh/local-bundles/dsh-stock-tracker-0.13.2.tgz"
+  target="C:/Users/wangzr/.dsh/local-bundles/dsh-stock-tracker-0.14.1.tgz"
 ```
 
 也可以直接从 npm 装同一个包：
