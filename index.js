@@ -481,7 +481,7 @@ export function apply(ctx, config) {
       name: 'stock_refresh',
       description:
         '刷新台账中持仓的现价并重算 pnl / pnl_pct。传了 price 就直接用该价格（离线手动更新）；'
-        + '没传 price 就联网抓最新行情（东方财富，失败回退腾讯）。code 省略时刷新全部持仓。'
+        + '没传 price 就联网抓最新行情（腾讯，失败回退新浪、再回退东方财富）。code 省略时刷新全部持仓。'
         + '部分代码抓取失败时 ok 为 false，但成功的价格已经写入，failures 列出失败项（只重试 failures 里的 code 即可）。'
         + '注意：手动传入的 price 会被之后不带 price 的联网刷新覆盖。'
         + '只更新已存在的持仓，不会新建；新仓位请用 stock_open。',
