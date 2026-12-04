@@ -1,6 +1,14 @@
 {
   "name": "dsh-stock-tracker",
-  "version": "0.13.0",
+  "version": "0.13.2",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ruichina/dsh-stock-tracker.git"
+  },
+  "homepage": "https://github.com/ruichina/dsh-stock-tracker#readme",
+  "bugs": {
+    "url": "https://github.com/ruichina/dsh-stock-tracker/issues"
+  },
   "description": "DeepSeek Harness plugin: stock_open / stock_refresh / ledger_view / stock_scan over a local A-share ledger at ~/.dsh/stock-tracker/ledger.json. pnl, board filtering (main board only) and 0-2 five-dimension scoring are all computed on the Host; the quote credential lives in Host settings and never appears in a tool result. Includes a read-only ledger panel in the sidebar.",
   "type": "module",
   "main": "index.js",
