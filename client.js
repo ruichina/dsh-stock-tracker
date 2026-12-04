@@ -1,0 +1,1783 @@
+/**
+ * dsh-stock-tracker — Web client half.
+ *
+ * One React page mounted in the `main` slot and one panel button in
+ * `sidebar.panellist`; the three tabs are page state, not new slots.
+ *
+ * Every number on this page comes from the Host: the page never scores, never
+ * sums and never recomputes pnl, so a tab can never disagree with the tools.
+ * Red means up and green means down (the A-share convention), and the only
+ * colours used are Host theme tokens.
+ *
+ * @module dsh-stock-tracker/client
+ */
+window.__ModuleLoader__.load({
+  id: 'dsh-stock-tracker',
+  factory(require) {
+    const React = require('react')
+    const h = React.createElement
+    const NS = 'dsh-stock-tracker'
+    const API = 'api/dsh-stock-tracker'
+
+    /** Theme tokens: nothing here is a hard-coded colour. */
+    const palette = {
+      label: 'var(--dsw-alias-label-primary)',
+      secondary: 'var(--dsw-alias-label-secondary)',
+      border: 'var(--dsw-alias-border-l1)',
+      borderStrong: 'var(--dsw-alias-border-l2)',
+      layer: 'var(--dsw-alias-bg-layer-1)',
+      layer2: 'var(--dsw-alias-bg-layer-2)',
+      bgActive: 'var(--dsw-alias-bg-layer-2)',
+      brand: 'var(--dsw-alias-brand-primary)',
+      up: 'var(--dsw-alias-state-error-primary)',
+      down: 'var(--dsw-alias-state-success-primary)',
+      warn: 'var(--dsw-alias-state-warn-primary)',
+    }
+
+    const zh = {
+      nav: '股票台账',
+      tabRecommend: '推荐',
+      tabPositions: '我的持仓',
+      tabHistory: '历史',
+      refresh: '刷新',
+      refreshing: '刷新中…',
+      loading: '正在读取…',
+      loadFailed: '页面渲染失败',
+      retry: '重试',
+      updatedAt: '更新',
+      scanFailed: '扫描失败',
+      positionsFailed: '读取持仓失败',
+      historyFailed: '读取历史失败',
+      emptyScan: '暂无候选，点刷新重新扫描。',
+      emptyPositions: '还没有持仓。用 stock_open 记一笔，或让它出现在推荐页。',
+      emptyHistory: '还没有清仓记录。',
+      unconfigured: '未配置行情源',
+      unconfiguredHint: '未配置行情源：请先在插件设置里填写 Tushare 凭证，或把数据源切回东方财富。',
+      detailHint: '点选一行，查看推荐理由与机会/风险。',
+      detailTitle: '为什么推荐它',
+      dimsTitle: '五维评分',
+      levelsTitle: '价位方案',
+      opportunity: '机会',
+      risk: '风险',
+      dimCapital: '资金',
+      dimTrend: '趋势',
+      dimCatalyst: '催化',
+      dimPerformance: '业绩',
+      dimGlobal: '外盘',
+      scoreOf: '{n}/2',
+      closeDetail: '收起',
+      addPosition: '加入持仓',
+      addTitle: '加入持仓 {code}',
+      addHint: '按你填的成交价和股数记账；和 stock_open 走同一个方法。',
+      buyPrice: '买入价',
+      qtyShares: '股数',
+      confirmAdd: '确认加入',
+      adding: '加入中…',
+      invalidQuantity: '股数必须是大于 0 的整数',
+      addedOk: '已加入台账',
+      colCode: '代码',
+      colName: '名称',
+      colScore: '评分',
+      colPrice: '现价',
+      colTrial: '试仓',
+      colAdd: '加仓',
+      colReduce: '减仓',
+      colStop: '止损',
+      colStatus: '状态',
+      held: '持仓中 · 成本 {cost} · {move} {pct}',
+      floatWin: '浮盈',
+      floatLoss: '浮亏',
+      flat: '持平',
+      filtered: '已过滤创业板 {a} 只、科创板 {b} 只，扫描时间 {t}',
+      colQty: '数量',
+      colCost: '成本',
+      colLast: '现价',
+      colPnl: '浮动盈亏',
+      colPnlPct: '盈亏率',
+      colStopPrice: '止损价',
+      colStopDist: '距止损',
+      colAction: '操作',
+      colTPnl: '已做T盈亏',
+      addShares: '加仓',
+      reduceShares: '减仓',
+      editShares: '编辑',
+      close: '清仓',
+      addTitle: '加仓 {code}',
+      addHint: '按现价或你能成交的价格买入，成本价按加权平均重新算。',
+      reduceTitle: '减仓 {code}',
+      reduceHint: '卖出部分股份（做T的高抛），成本均价不变，已实现盈亏记在这笔持仓上。当前持有 {qty} 股。',
+      editTitle: '编辑 {code}',
+      editHint: '修正录入错误：只改成本价与股数，不影响已实现的盈亏。',
+      sharePrice: '成交价',
+      shareQty: '股数',
+      confirmAdd: '确认加仓',
+      confirmReduce: '确认减仓',
+      confirmEdit: '保存修改',
+      adding: '加仓中…',
+      reducing: '减仓中…',
+      saving: '保存中…',
+      invalidQuantity: '股数必须是大于 0 的整数',
+      overHold: '最多只能卖出 {qty} 股',
+      totalTPnl: '已做T盈亏',
+      closeTitle: '清仓 {code}',
+      closeHint: '输入清仓价（每股），确认后这笔持仓会移入历史。',
+      closePrice: '清仓价',
+      cancel: '取消',
+      confirmClose: '确认清仓',
+      closing: '清仓中…',
+      closeFailed: '清仓失败',
+      invalidPrice: '请输入大于 0 的价格',
+      totalValue: '总市值',
+      totalCost: '总成本',
+      totalPnl: '总浮盈',
+      totalPnlPct: '总浮盈率',
+      maxWeight: '最大单一持仓占比',
+      histPnl: '累计已实现盈亏',
+      histWin: '胜率',
+      histDays: '平均持有天数',
+      histCount: '清仓笔数',
+      colClosePrice: '清仓价',
+      colRealized: '已实现盈亏',
+      colRealizedPct: '盈亏率',
+      colHoldDays: '持有天数',
+      colClosedAt: '清仓日期',
+      winRateValue: '{n}（{w}/{c}）',
+      daysValue: '{n} 天',
+      countValue: '{n} 笔',
+      unsupported: '—',
+      excludeHeld: '只看未持仓',
+      allMonths: '全部月份',
+      heldHidden: '已隐藏持仓 {n} 只',
+      monthFilter: '月份',
+      analyzeHint: '点一行持仓，查看实时分析与操作建议。',
+      analyzing: '正在获取实时数据…',
+      analyzeFailed: '分析失败',
+      basisTitle: '依据',
+      action_open: '建仓',
+      action_add: '加仓',
+      action_hold: '持有观察',
+      action_watch: '观察',
+      action_reduce: '减仓',
+      action_close: '清仓',
+      warnings: '数据提示',
+      tPlanTitle: '做T方案',
+      tPlanSwing: '近 5 日平均振幅 {pct}%',
+      tPlanBuy: '回补价（低吸）',
+      tPlanSell: '减仓价（高抛）',
+      tPlanSize: '仓位建议',
+    }
+
+    const en = {
+      nav: 'Stock tracker',
+      tabRecommend: 'Ideas',
+      tabPositions: 'Positions',
+      tabHistory: 'History',
+      refresh: 'Refresh',
+      refreshing: 'Refreshing…',
+      loading: 'Loading…',
+      loadFailed: 'Page failed to render',
+      retry: 'Retry',
+      updatedAt: 'Updated',
+      scanFailed: 'Scan failed',
+      positionsFailed: 'Could not load positions',
+      historyFailed: 'Could not load history',
+      emptyScan: 'No ideas yet — hit refresh to scan again.',
+      emptyPositions: 'No positions yet. Record one with stock_open.',
+      emptyHistory: 'No closed trades yet.',
+      unconfigured: 'Quote source not configured',
+      unconfiguredHint:
+        'No quote source configured: add a Tushare token in the plugin settings, or switch back to Eastmoney.',
+      detailHint: 'Pick a row to see why it was recommended and what could go wrong.',
+      detailTitle: 'Why it is here',
+      dimsTitle: 'Five scores',
+      levelsTitle: 'Price ladder',
+      opportunity: 'Opportunity',
+      risk: 'Risk',
+      dimCapital: 'Capital',
+      dimTrend: 'Trend',
+      dimCatalyst: 'Catalyst',
+      dimPerformance: 'Earnings',
+      dimGlobal: 'Global',
+      scoreOf: '{n}/2',
+      closeDetail: 'Close',
+      addPosition: 'Add position',
+      addTitle: 'Add {code}',
+      addHint: 'Records the fill price and share count you type — the same path as stock_open.',
+      buyPrice: 'Buy price',
+      qtyShares: 'Shares',
+      confirmAdd: 'Add',
+      adding: 'Adding…',
+      invalidQuantity: 'Shares must be a whole number above 0',
+      addedOk: 'Added to the ledger',
+      colCode: 'Code',
+      colName: 'Name',
+      colScore: 'Score',
+      colPrice: 'Price',
+      colTrial: 'Trial',
+      colAdd: 'Add',
+      colReduce: 'Trim',
+      colStop: 'Stop',
+      colStatus: 'Status',
+      held: 'Held · cost {cost} · {move} {pct}',
+      floatWin: 'up',
+      floatLoss: 'down',
+      flat: 'flat',
+      filtered: 'Filtered out {a} ChiNext and {b} STAR listings; scanned {t}',
+      colQty: 'Qty',
+      colCost: 'Cost',
+      colLast: 'Last',
+      colPnl: 'P&L',
+      colPnlPct: 'P&L %',
+      colStopPrice: 'Stop',
+      colStopDist: 'To stop',
+      colAction: 'Action',
+      colTPnl: 'T P&L',
+      addShares: 'Add',
+      reduceShares: 'Reduce',
+      editShares: 'Edit',
+      close: 'Close',
+      addTitle: 'Add to {code}',
+      addHint: 'Buy more at the price you can get; the average cost is re-weighted.',
+      reduceTitle: 'Reduce {code}',
+      reduceHint: 'Sell part of the position (the high leg of a T). Average cost stays put and the realized P&L is booked here. Holding {qty} shares.',
+      editTitle: 'Edit {code}',
+      editHint: 'Fix a typo: only cost and shares change, the realized side is untouched.',
+      sharePrice: 'Fill price',
+      shareQty: 'Shares',
+      confirmAdd: 'Add shares',
+      confirmReduce: 'Reduce shares',
+      confirmEdit: 'Save changes',
+      adding: 'Adding…',
+      reducing: 'Reducing…',
+      saving: 'Saving…',
+      invalidQuantity: 'Shares must be a whole number above 0',
+      overHold: 'Cannot sell more than {qty} shares',
+      totalTPnl: 'T P&L',
+      closeTitle: 'Close {code}',
+      closeHint: 'Enter the close price per share. The position moves to history.',
+      closePrice: 'Close price',
+      cancel: 'Cancel',
+      confirmClose: 'Close position',
+      closing: 'Closing…',
+      closeFailed: 'Could not close',
+      invalidPrice: 'Enter a price above 0',
+      totalValue: 'Market value',
+      totalCost: 'Cost',
+      totalPnl: 'Open P&L',
+      totalPnlPct: 'Open P&L %',
+      maxWeight: 'Largest weight',
+      histPnl: 'Realized P&L',
+      histWin: 'Win rate',
+      histDays: 'Avg hold',
+      histCount: 'Closed trades',
+      colClosePrice: 'Close',
+      colRealized: 'Realized',
+      colRealizedPct: 'Return',
+      colHoldDays: 'Days',
+      colClosedAt: 'Closed',
+      winRateValue: '{n} ({w}/{c})',
+      daysValue: '{n} days',
+      countValue: '{n} trades',
+      unsupported: '—',
+      excludeHeld: 'Hide held',
+      allMonths: 'All months',
+      heldHidden: '{n} held hidden',
+      monthFilter: 'Month',
+      analyzeHint: 'Pick a position to see a live read and what to do with it.',
+      analyzing: 'Pulling live data…',
+      analyzeFailed: 'Analysis failed',
+      basisTitle: 'Evidence',
+      action_open: 'Open',
+      action_add: 'Add',
+      action_hold: 'Hold',
+      action_watch: 'Watch',
+      action_reduce: 'Trim',
+      action_close: 'Exit',
+      warnings: 'Data notes',
+      tPlanTitle: 'Intraday T plan',
+      tPlanSwing: '5-day average range {pct}%',
+      tPlanBuy: 'Buy-back level',
+      tPlanSell: 'Trim level',
+      tPlanSize: 'Position size',
+    }
+
+    /** @param {object} locale - Client locale service */
+    function createTranslate(locale) {
+      return (key, vars) => {
+        let dictionary = zh
+        try {
+          if (locale?.getLocale?.() === 'en') dictionary = en
+        } catch {
+          dictionary = zh
+        }
+        const template = dictionary[key] ?? zh[key] ?? key
+        if (vars === undefined) return template
+        return String(template).replace(/\{(\w+)\}/g, (match, name) =>
+          vars[name] === undefined || vars[name] === null ? '' : String(vars[name]))
+      }
+    }
+
+    /** One fetcher for every route: unwraps the `{ok, value}` envelope. */
+    async function request(route, body) {
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 20000)
+      try {
+        const response = await fetch(`${API}/${route}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body ?? {}),
+          credentials: 'same-origin',
+          signal: controller.signal,
+        })
+        const payload = await response.json().catch(() => null)
+        if (payload === null) throw new Error(`HTTP ${response.status}`)
+        if (payload.ok === true) return payload.value ?? null
+        const message = payload?.error?.message ?? `HTTP ${response.status}`
+        throw new Error(message)
+      } finally {
+        clearTimeout(timer)
+      }
+    }
+
+    const asNumber = (value) => {
+      const number = Number(value)
+      return Number.isFinite(number) ? number : null
+    }
+
+    const currency = (value) => {
+      const number = asNumber(value)
+      if (number === null) return '—'
+      return number.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    }
+
+    const signedCurrency = (value) => {
+      const number = asNumber(value)
+      if (number === null) return '—'
+      return `${number > 0 ? '+' : ''}${currency(number)}`
+    }
+
+    const percent = (value) => {
+      const number = asNumber(value)
+      if (number === null) return '—'
+      return `${number > 0 ? '+' : ''}${number.toFixed(2)}%`
+    }
+
+    const shares = (value) => {
+      const number = asNumber(value)
+      if (number === null) return '—'
+      return number.toLocaleString('zh-CN')
+    }
+
+    const dayCount = (value) => {
+      const number = asNumber(value)
+      if (number === null) return '—'
+      return String(Math.round(number))
+    }
+
+    const pad = (value) => String(value).padStart(2, '0')
+
+    const timeText = (value) => {
+      if (value === null || value === undefined || value === '') return '—'
+      const date = new Date(value)
+      if (!Number.isFinite(date.getTime())) return String(value)
+      return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+    }
+
+    const dateText = (value) => {
+      if (!value) return '—'
+      const date = new Date(value)
+      if (!Number.isFinite(date.getTime())) return String(value)
+      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+    }
+
+    /** Red for a positive number, green for a negative one (A-share). */
+    const toneOf = (value) => {
+      const number = asNumber(value)
+      if (number === null || number === 0) return palette.secondary
+      return number > 0 ? palette.up : palette.down
+    }
+
+    const toneColor = (tone) => {
+      if (tone === 'up') return palette.up
+      if (tone === 'down') return palette.down
+      if (tone === 'warn') return palette.warn
+      if (tone === 'brand') return palette.brand
+      return palette.secondary
+    }
+
+    /** One async read plus its manual trigger; data survives a manual refresh. */
+    function useResource(load) {
+      const [status, setStatus] = React.useState('loading')
+      const [data, setData] = React.useState(null)
+      const [error, setError] = React.useState(null)
+      const [at, setAt] = React.useState(0)
+      const sequence = React.useRef(0)
+
+      const run = React.useCallback(async (...args) => {
+        const ticket = ++sequence.current
+        setStatus((previous) => (previous === 'ready' ? 'refreshing' : 'loading'))
+        setError(null)
+        try {
+          const value = await load(...args)
+          if (ticket !== sequence.current) return
+          setData(value)
+          setStatus('ready')
+          setAt(Date.now())
+        } catch (failure) {
+          if (ticket !== sequence.current) return
+          setError(failure?.message ?? String(failure))
+          setStatus('error')
+        }
+      }, [load])
+
+      React.useEffect(() => {
+        run()
+      }, [run])
+
+      const reload = React.useCallback((...args) => {
+        run(...args)
+      }, [run])
+
+      return { status, data, error, at, reload }
+    }
+
+    const loadScan = (excludeHeld) => request('scan', { exclude_held: excludeHeld === true })
+    const loadPositions = () => request('ledger', {})
+    const loadHistory = (month) => request('history', month ? { month } : {})
+
+    /* ---------------------------------------------------------------- atoms */
+
+    function buttonStyle(variant) {
+      if (variant === 'primary') {
+        // The brand token is also the label colour (light on dark, dark on
+        // light), so a solid brand fill would be invisible text. Tint it.
+        return {
+          border: `1px solid ${palette.brand}`,
+          borderRadius: 6,
+          background: `color-mix(in srgb, ${palette.brand} 18%, transparent)`,
+          color: palette.brand,
+          fontSize: 12,
+          fontWeight: 600,
+          padding: '6px 12px',
+          cursor: 'pointer',
+        }
+      }
+      return {
+        border: `1px solid ${palette.border}`,
+        borderRadius: 6,
+        background: palette.layer2,
+        color: palette.label,
+        fontSize: 12,
+        padding: '5px 10px',
+        cursor: 'pointer',
+      }
+    }
+
+    function Notice(props) {
+      const { t, title, body, action } = props
+      return h('div', {
+        style: {
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 8,
+          padding: '18px 16px',
+          border: `1px dashed ${palette.borderStrong}`,
+          borderRadius: 8,
+          color: palette.secondary,
+          fontSize: 13,
+          textAlign: 'left',
+        },
+      }, [
+        h('div', { key: 'title', style: { color: palette.label, fontSize: 14, fontWeight: 600 } }, title),
+        body ? h('div', { key: 'body', style: { lineHeight: 1.6 } }, body) : null,
+        action ? h('button', {
+          key: 'action',
+          type: 'button',
+          onClick: action.onClick,
+          style: buttonStyle('ghost'),
+        }, action.label ?? t('retry')) : null,
+      ])
+    }
+
+    function Metric(props) {
+      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 2, minWidth: 92 } }, [
+        h('span', { key: 'label', style: { fontSize: 11, color: palette.secondary } }, props.label),
+        h('span', {
+          key: 'value',
+          style: { fontSize: 15, fontWeight: 600, color: props.color ?? palette.label },
+        }, props.value),
+      ])
+    }
+
+    const cell = (align) => ({
+      padding: '9px 10px',
+      fontSize: 13,
+      textAlign: align ?? 'right',
+      borderBottom: `1px solid ${palette.border}`,
+      whiteSpace: 'nowrap',
+    })
+
+    const headCell = (align) => ({
+      padding: '8px 10px',
+      fontSize: 12,
+      fontWeight: 500,
+      textAlign: align ?? 'right',
+      color: palette.secondary,
+      borderBottom: `1px solid ${palette.borderStrong}`,
+      whiteSpace: 'nowrap',
+    })
+
+    const tableStyle = { width: '100%', borderCollapse: 'collapse', tableLayout: 'auto' }
+    const cellStyle = cell
+
+
+    /**
+     * Closed trades with the realized summary above them. Every number is the
+     * Host's; the page only formats.
+     */
+    function HistoryTable(props) {
+      const { t, data, month, onMonthChange } = props
+      const closed = Array.isArray(data.closed) ? data.closed : []
+      const months = Array.isArray(data.months) ? data.months : []
+      const summary = data.summary ?? {}
+      const cards = [
+        {
+          key: 'pnl',
+          label: t('histPnl'),
+          value: signedCurrency(summary.realized_pnl_total),
+          color: toneOf(summary.realized_pnl_total),
+        },
+        {
+          key: 'win',
+          label: t('histWin'),
+          value: summary.count === undefined || summary.count === 0
+            ? t('unsupported')
+            : t('winRateValue', { n: percent(summary.win_rate), w: summary.win_count ?? 0, c: summary.count }),
+        },
+        {
+          key: 'days',
+          label: t('histDays'),
+          value: summary.avg_hold_days === undefined ? t('unsupported') : t('daysValue', { n: summary.avg_hold_days }),
+        },
+        {
+          key: 'count',
+          label: t('histCount'),
+          value: summary.count === undefined ? t('unsupported') : t('countValue', { n: summary.count }),
+        },
+      ]
+      const header = [
+        t('colCode'), t('colName'), t('colCost'), t('colClosePrice'), t('colQty'),
+        t('colRealized'), t('colRealizedPct'), t('colHoldDays'), t('colClosedAt'),
+      ]
+      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 12 } }, [
+        h('label', {
+          key: 'month',
+          style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: palette.secondary },
+        }, [
+          h('span', { key: 'label' }, t('monthFilter')),
+          h('select', {
+            key: 'select',
+            value: month ?? '',
+            onChange: (event) => onMonthChange(event?.target?.value ?? ''),
+            style: {
+              background: palette.layer2,
+              color: palette.label,
+              border: `1px solid ${palette.border}`,
+              borderRadius: 6,
+              padding: '3px 6px',
+              fontSize: 12,
+            },
+          }, [
+            h('option', { key: 'all', value: '' }, t('allMonths')),
+            ...months.map((value) => h('option', { key: value, value }, value)),
+          ]),
+        ]),
+        h('div', { key: 'cards', style: { display: 'flex', gap: '18px 32px', flexWrap: 'wrap' } },
+          cards.map((card) => h(Metric, { key: card.key, label: card.label, value: card.value, color: card.color }))),
+        h('table', { key: 'table', style: tableStyle }, [
+          h('thead', { key: 'head' }, h('tr', null, header.map((label) => h('th', { key: label, style: headCell('left') }, label)))),
+          h('tbody', { key: 'body' }, closed.map((row) => h('tr', { key: `${row.code}-${row.closed_at}` }, [
+            h('td', { key: 'code', style: cell('left') }, row.code),
+            h('td', { key: 'name', style: cell('left') }, row.name || '—'),
+            h('td', { key: 'cost', style: cell() }, currency(row.cost)),
+            h('td', { key: 'close', style: cell() }, currency(row.close_price)),
+            h('td', { key: 'qty', style: cell() }, shares(row.quantity)),
+            h('td', { key: 'pnl', style: { ...cell(), color: toneOf(row.realized_pnl) } }, signedCurrency(row.realized_pnl)),
+            h('td', { key: 'pct', style: { ...cell(), color: toneOf(row.realized_pct) } }, percent(row.realized_pct)),
+            h('td', { key: 'days', style: cell() }, row.hold_days),
+            h('td', { key: 'closed', style: cell() }, dateText(row.closed_at)),
+          ]))),
+        ]),
+      ])
+    }
+
+    /* ------------------------------------------------------------- sections */
+
+    function RecommendTable(props) {
+      const { t, data, picked, onPick, onAdd, excludeHeld, onToggleHeld } = props
+      const unconfigured = data?.unconfigured === true
+      const rows = Array.isArray(data?.candidates) ? data.candidates : []
+      const filtered = data?.filtered ?? { chuangye: 0, kechuang: 0 }
+
+      const header = h('tr', { key: 'head' }, [
+        h('th', { key: 'code', style: headCell('left') }, t('colCode')),
+        h('th', { key: 'name', style: headCell('left') }, t('colName')),
+        h('th', { key: 'score', style: headCell() }, t('colScore')),
+        h('th', { key: 'price', style: headCell() }, t('colPrice')),
+        h('th', { key: 'trial', style: headCell() }, t('colTrial')),
+        h('th', { key: 'add', style: headCell() }, t('colAdd')),
+        h('th', { key: 'reduce', style: headCell() }, t('colReduce')),
+        h('th', { key: 'stop', style: headCell() }, t('colStop')),
+        h('th', { key: 'status', style: headCell('left') }, t('colStatus')),
+        h('th', { key: 'addPos', style: { ...headCell('right'), width: 56 } }, ''),
+      ])
+
+      const placeholderRow = h('tr', { key: 'placeholder' }, [
+        h('td', { key: 'code', style: cell('left') }, t('unsupported')),
+        h('td', { key: 'name', style: cell('left') }, t('unsupported')),
+        h('td', { key: 'score', style: cell() }, t('unsupported')),
+        h('td', { key: 'price', style: { ...cell(), color: palette.warn } }, t('unconfigured')),
+        ...['trial', 'add', 'reduce', 'stop'].map((key) =>
+          h('td', { key, style: { ...cell(), color: palette.warn } }, t('unconfigured'))),
+        h('td', { key: 'status', style: cell('left') }, t('unsupported')),
+        h('td', { key: 'addPos', style: cell('right') }, ''),
+      ])
+
+      const body = rows.map((row) => {
+        const held = row.held === true
+        const chosen = picked === row.code
+        const heldStyle = held || chosen
+          ? {
+            background: chosen
+              ? 'color-mix(in srgb, var(--dsw-alias-brand-primary) 14%, transparent)'
+              : 'color-mix(in srgb, var(--dsw-alias-brand-primary) 8%, transparent)',
+            boxShadow: 'inset 3px 0 0 var(--dsw-alias-brand-primary)',
+          }
+          : {}
+        const levels = row.levels ?? {}
+        const statusText = held
+          ? t('held', {
+            cost: currency(row.held_cost),
+            move: row.held_pnl_pct < 0 ? t('floatLoss') : row.held_pnl_pct > 0 ? t('floatWin') : t('flat'),
+            pct: percent(row.held_pnl_pct),
+          })
+          : '—'
+        return h('tr', {
+          key: row.code,
+          style: { ...heldStyle, cursor: 'pointer' },
+          onClick: () => onPick?.(row.code),
+          'aria-selected': chosen ? 'true' : 'false',
+        }, [
+          h('td', { key: 'code', style: { ...cell('left'), fontWeight: held ? 600 : 400 } }, row.code),
+          h('td', { key: 'name', style: cell('left') }, row.name || '—'),
+          h('td', { key: 'score', style: { ...cell(), fontWeight: 600 } }, asNumber(row.score) === null ? '—' : String(row.score)),
+          h('td', { key: 'price', style: { ...cell(), color: toneOf(row.change_pct) } }, currency(row.price)),
+          h('td', { key: 'trial', style: { ...cell(), color: palette.secondary } }, currency(levels.trial)),
+          h('td', { key: 'add', style: { ...cell(), color: palette.secondary } }, currency(levels.add1)),
+          h('td', { key: 'reduce', style: { ...cell(), color: palette.secondary } }, currency(levels.reduce)),
+          h('td', { key: 'stop', style: { ...cell(), color: palette.warn } }, currency(levels.stop)),
+          h('td', {
+            key: 'status',
+            style: { ...cell('left'), color: held ? toneOf(row.held_pnl_pct) : palette.secondary },
+          }, statusText),
+          h('td', { key: 'addPos', style: { ...cell('right'), width: 56, padding: '5px 6px' } }, h('button', {
+            type: 'button',
+            title: t('addPosition'),
+            'aria-label': `${t('addPosition')} ${row.code}`,
+            onClick: (event) => {
+              if (event?.stopPropagation) event.stopPropagation()
+              onAdd?.(row)
+            },
+            style: {
+              width: 26,
+              height: 26,
+              borderRadius: 6,
+              border: `1px solid ${palette.borderStrong}`,
+              background: 'transparent',
+              color: palette.label,
+              fontSize: 15,
+              lineHeight: 1,
+              cursor: 'pointer',
+            },
+          }, '+')),
+        ])
+      })
+
+      const hidden = data?.counts?.held_hidden ?? 0
+      const footer = h('div', {
+        key: 'footer',
+        style: {
+          margin: '10px 0 0',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 12,
+          flexWrap: 'wrap',
+          fontSize: 12,
+          color: palette.secondary,
+        },
+      }, [
+        h('span', { key: 'text' }, t('filtered', {
+          a: filtered.chuangye ?? 0,
+          b: filtered.kechuang ?? 0,
+          t: timeText(data?.scanned_at),
+        })),
+        hidden > 0
+          ? h('span', { key: 'hidden', style: { color: palette.brand } }, t('heldHidden', { n: hidden }))
+          : null,
+        h('label', {
+          key: 'toggle',
+          style: { display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer' },
+        }, [
+          h('input', {
+            key: 'box',
+            type: 'checkbox',
+            checked: excludeHeld === true,
+            onChange: (event) => onToggleHeld(event?.target?.checked === true),
+            style: { margin: 0, cursor: 'pointer' },
+          }),
+          h('span', { key: 'label' }, t('excludeHeld')),
+        ]),
+      ])
+
+      return h('div', { key: 'recommend' }, [
+        unconfigured
+          ? h('p', { key: 'hint', style: { margin: '0 0 8px', fontSize: 12, color: palette.warn } }, t('unconfiguredHint'))
+          : null,
+        h('table', { key: 'table', style: tableStyle }, [
+          h('thead', { key: 'thead' }, header),
+          h('tbody', { key: 'tbody' }, unconfigured && rows.length === 0 ? [placeholderRow] : body),
+        ]),
+        footer,
+      ])
+    }
+
+
+    /**
+     * Held positions, one row per code. Clicking a row opens the live read for
+     * that stock; the 清仓 button opens the price dialog. Both the stop price and
+     * its distance come from the Host, so the page only formats them.
+     */
+    function PositionsTable(props) {
+      const { t, data, onClose, onAdd, onReduce, onEdit, picked, onPick } = props
+      const positions = Array.isArray(data.positions) ? data.positions : []
+      const totals = data.totals ?? {}
+      const header = [
+        t('colCode'), t('colName'), t('colQty'), t('colCost'), t('colLast'),
+        t('colPnl'), t('colPnlPct'), t('colTPnl'), t('colStopPrice'), t('colStopDist'), t('colAction'),
+      ]
+      const cells = (row) => [
+        h('td', { key: 'code', style: cellStyle('left') }, row.code),
+        h('td', { key: 'name', style: cellStyle('left') }, row.name || '—'),
+        h('td', { key: 'qty', style: cellStyle() }, shares(row.quantity)),
+        h('td', { key: 'cost', style: cellStyle() }, currency(row.price)),
+        h('td', { key: 'last', style: cellStyle() }, currency(row.last_price)),
+        h('td', { key: 'pnl', style: { ...cellStyle(), color: toneOf(row.pnl) } }, signedCurrency(row.pnl)),
+        h('td', { key: 'pct', style: { ...cellStyle(), color: toneOf(row.pnl_pct) } }, percent(row.pnl_pct)),
+        h('td', {
+          key: 'tpnl',
+          style: { ...cellStyle(), color: toneOf(row.realized_pnl ?? 0) },
+        }, Number(row.realized_pnl) === 0 ? '—' : signedCurrency(row.realized_pnl)),
+        h('td', { key: 'stop', style: cellStyle() }, currency(row.stop)),
+        h('td', { key: 'dist', style: cellStyle() }, percent(row.stop_distance_pct)),
+        h('td', {
+          key: 'actions',
+          style: { ...cellStyle('right'), width: 208 },
+        }, h('div', {
+          key: 'row',
+          style: { display: 'flex', gap: 6, justifyContent: 'flex-end' },
+        }, [
+          { key: 'add', label: t('addShares'), run: onAdd },
+          { key: 'reduce', label: t('reduceShares'), run: onReduce },
+          { key: 'edit', label: t('editShares'), run: onEdit },
+          { key: 'close', label: t('close'), run: onClose },
+        ].map((action) => h('button', {
+          key: action.key,
+          type: 'button',
+          onClick: (event) => {
+            if (event && typeof event.stopPropagation === 'function') event.stopPropagation()
+            action.run(row)
+          },
+          style: { ...buttonStyle('ghost'), padding: '4px 8px', fontSize: 12 },
+        }, action.label)))),
+      ]
+      const metrics = [
+        { key: 'mv', label: t('totalValue'), value: currency(totals.market_value) },
+        { key: 'cost', label: t('totalCost'), value: currency(totals.cost) },
+        { key: 'pnl', label: t('totalPnl'), value: signedCurrency(totals.pnl), tone: toneOf(totals.pnl) },
+        { key: 'pct', label: t('totalPnlPct'), value: percent(totals.pnl_pct), tone: toneOf(totals.pnl_pct) },
+        {
+          key: 'max',
+          label: t('maxWeight'),
+          value: totals.max_position_pct === undefined ? '—' : percent(totals.max_position_pct),
+        },
+        {
+          key: 'tpnl',
+          label: t('totalTPnl'),
+          value: signedCurrency(totals.realized_pnl ?? 0),
+          tone: toneOf(totals.realized_pnl ?? 0),
+        },
+      ]
+      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } }, [
+        h('table', {
+          key: 'table',
+          style: { width: '100%', borderCollapse: 'collapse', fontSize: 13, tableLayout: 'auto' },
+        }, [
+          h('thead', { key: 'head' }, h('tr', null, header.map((label) => h('th', {
+            key: label,
+            style: {
+              textAlign: 'left',
+              padding: '6px 10px 8px',
+              fontSize: 11,
+              fontWeight: 500,
+              color: palette.secondary,
+              borderBottom: `1px solid ${palette.border}`,
+              whiteSpace: 'nowrap',
+            },
+          }, label)))),
+          h('tbody', { key: 'body' }, positions.map((row) => h('tr', {
+            key: row.code,
+            onClick: () => onPick(row.code),
+            'aria-selected': picked === row.code,
+            style: {
+              cursor: 'pointer',
+              background: picked === row.code ? `color-mix(in srgb, ${palette.brand} 14%, transparent)` : 'transparent',
+              boxShadow: picked === row.code ? `inset 3px 0 0 ${palette.brand}` : 'none',
+            },
+          }, cells(row)))),
+        ]),
+        h('div', {
+          key: 'metrics',
+          style: { display: 'flex', gap: '18px 32px', flexWrap: 'wrap', padding: '2px 0 0' },
+        }, metrics.map((metric) => h('div', {
+          key: metric.key,
+          style: { display: 'flex', flexDirection: 'column', gap: 2 },
+        }, [
+          h('span', { key: 'label', style: { fontSize: 11, color: palette.secondary } }, metric.label),
+          h('span', {
+            key: 'value',
+            style: { fontSize: 13, fontWeight: 600, color: metric.tone ?? palette.label },
+          }, metric.value),
+        ]))),
+      ])
+    }
+
+    const DIM_ORDER = ['capital', 'trend', 'catalyst', 'performance', 'global']
+    const ACTION_TONE = { open: 'up', add: 'up', hold: 'secondary', watch: 'secondary', reduce: 'warn', close: 'down' }
+
+    /**
+     * Live read on one held stock. Rendered entirely from the Host's /analyze
+     * payload: the verdict, its evidence and the price ladder all come from the
+     * same rules the agent would get, so the page cannot talk you into a trade
+     * the tool never suggested.
+     */
+    function AnalysisPanel(props) {
+      const { t, code, state, onRetry, onClose } = props
+      const cardStyle = {
+        border: `1px solid ${palette.border}`,
+        borderRadius: 10,
+        background: palette.layer,
+        padding: '14px 16px',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 10,
+        flex: '1 1 auto',
+        minHeight: 200,
+        overflow: 'auto',
+        boxSizing: 'border-box',
+      }
+      const hint = (text, color) => h('div', { key: 'hint', style: cardStyle }, [
+        h('span', { key: 'text', style: { fontSize: 12, color: color ?? palette.secondary } }, text),
+      ])
+      if (!code) return hint(t('analyzeHint'))
+      if (state.status === 'loading') return hint(t('analyzing'))
+      if (state.status === 'error') {
+        return h('div', { key: 'error', style: cardStyle }, [
+          h('span', { key: 'title', style: { fontSize: 13, fontWeight: 600, color: palette.up } }, t('analyzeFailed')),
+          h('span', { key: 'body', style: { fontSize: 12, color: palette.secondary, lineHeight: 1.6 } }, state.error ?? ''),
+          h('button', {
+            key: 'retry',
+            type: 'button',
+            onClick: onRetry,
+            style: { ...buttonStyle('ghost'), alignSelf: 'flex-start' },
+          }, t('retry')),
+        ])
+      }
+      const analysis = state.data ?? {}
+      const verdict = analysis.verdict ?? {}
+      const action = String(verdict.action ?? 'watch')
+      const tone = ACTION_TONE[action] ?? 'secondary'
+      const color = toneColor(tone)
+      const scores = analysis.scores ?? {}
+      const reasons = analysis.reasons ?? {}
+      const levels = analysis.levels ?? {}
+      const position = analysis.position
+      const label = t(`action_${action}`) === `action_${action}`
+        ? (verdict.action_label ?? action)
+        : t(`action_${action}`)
+
+      const dimColor = (n) => (n >= 2 ? palette.brand : n === 0 ? palette.secondary : palette.label)
+      const chips = DIM_ORDER.map((key) => {
+        const n = Number.isFinite(scores[key]) ? scores[key] : 0
+        const dimLabel = t(`dim${key[0].toUpperCase()}${key.slice(1)}`)
+        return h('div', {
+          key,
+          style: { display: 'flex', flexDirection: 'column', gap: 3, flex: '1 1 130px', minWidth: 130 },
+        }, [
+          h('div', { key: 'top', style: { display: 'flex', alignItems: 'baseline', gap: 6 } }, [
+            h('span', { key: 'label', style: { fontSize: 12, color: palette.secondary } }, dimLabel),
+            h('span', { key: 'score', style: { fontSize: 13, fontWeight: 600, color: dimColor(n) } }, t('scoreOf', { n })),
+          ]),
+          h('span', { key: 'reason', style: { fontSize: 12, lineHeight: 1.5, color: palette.secondary } }, reasons[key] || '—'),
+        ])
+      })
+      const bullets = (items, bulletColor) => (Array.isArray(items) && items.length > 0
+        ? h('ul', {
+          key: 'list',
+          style: { margin: 0, paddingLeft: 16, display: 'flex', flexDirection: 'column', gap: 4 },
+        }, items.map((text, index) =>
+          h('li', { key: String(index), style: { fontSize: 12, lineHeight: 1.55, color: bulletColor } }, text)))
+        : null)
+      const levelItem = (labelText, value) => h('div', {
+        key: labelText,
+        style: { display: 'flex', flexDirection: 'column', gap: 2 },
+      }, [
+        h('span', { key: 'label', style: { fontSize: 11, color: palette.secondary } }, labelText),
+        h('span', { key: 'value', style: { fontSize: 13, fontWeight: 600 } }, currency(value)),
+      ])
+      const detail = analysis.detail ?? {}
+      const opportunities = Array.isArray(detail.opportunity) ? detail.opportunity : []
+      const riskLines = [
+        ...(Array.isArray(verdict.risks) ? verdict.risks : []),
+        ...(Array.isArray(detail.risk) ? detail.risk : []),
+      ]
+      const tPlan = analysis.tPlan
+      const tPlanBlock = tPlan === null || tPlan === undefined
+        ? null
+        : h('div', {
+          key: 'tplan',
+          style: {
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+            borderTop: `1px solid ${palette.border}`,
+            paddingTop: 10,
+          },
+        }, [
+          h('div', { key: 'head', style: { display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' } }, [
+            h('span', { key: 'title', style: { fontSize: 12, fontWeight: 600, color: palette.label } }, t('tPlanTitle')),
+            h('span', { key: 'swing', style: { fontSize: 11, color: palette.secondary } }, t('tPlanSwing', { pct: tPlan.swing_pct })),
+          ]),
+          h('div', { key: 'prices', style: { display: 'flex', gap: 18, flexWrap: 'wrap' } }, [
+            h('div', { key: 'buy', style: { display: 'flex', flexDirection: 'column', gap: 2 } }, [
+              h('span', { key: 'label', style: { fontSize: 11, color: palette.secondary } }, t('tPlanBuy')),
+              h('span', { key: 'value', style: { fontSize: 13, fontWeight: 600, color: palette.down } }, currency(tPlan.buy_price)),
+            ]),
+            h('div', { key: 'sell', style: { display: 'flex', flexDirection: 'column', gap: 2 } }, [
+              h('span', { key: 'label', style: { fontSize: 11, color: palette.secondary } }, t('tPlanSell')),
+              h('span', { key: 'value', style: { fontSize: 13, fontWeight: 600, color: palette.up } }, currency(tPlan.sell_price)),
+            ]),
+            h('div', { key: 'size', style: { display: 'flex', flexDirection: 'column', gap: 2, flex: '1 1 320px' } }, [
+              h('span', { key: 'label', style: { fontSize: 11, color: palette.secondary } }, t('tPlanSize')),
+              h('span', { key: 'value', style: { fontSize: 12, lineHeight: 1.5 } }, tPlan.size_hint),
+            ]),
+          ]),
+          bullets(tPlan.basis, palette.secondary),
+          h('p', {
+            key: 'warning',
+            style: { margin: 0, fontSize: 11, lineHeight: 1.6, color: palette.warn },
+          }, tPlan.warning),
+        ])
+
+      const holdingMeta = position
+        ? h('div', {
+          key: 'holding',
+          style: {
+            display: 'flex',
+            gap: 18,
+            flexWrap: 'wrap',
+            borderTop: `1px solid ${palette.border}`,
+            paddingTop: 8,
+          },
+        }, [
+          levelItem(t('colCost'), position.price),
+          levelItem(t('colQty'), position.quantity),
+          levelItem(t('colPnlPct'), position.pnl_pct),
+          levelItem(t('colStopDist'), position.stop_distance_pct),
+        ])
+        : null
+
+      return h('div', { key: 'analysis', style: cardStyle }, [
+        h('div', {
+          key: 'head',
+          style: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
+        }, [
+          h('span', { key: 'code', style: { fontSize: 14, fontWeight: 600 } }, analysis.code ?? code),
+          h('span', { key: 'name', style: { fontSize: 14 } }, analysis.name || '—'),
+          h('span', {
+            key: 'badge',
+            style: {
+              fontSize: 12,
+              fontWeight: 600,
+              padding: '2px 9px',
+              borderRadius: 999,
+              color,
+              background: `color-mix(in srgb, ${color} 14%, transparent)`,
+            },
+          }, label),
+          h('span', {
+            key: 'score',
+            style: { fontSize: 12, color: palette.secondary },
+          }, `${analysis.score_total ?? '—'} / 10`),
+          h('span', {
+            key: 'price',
+            style: { marginLeft: 'auto', fontSize: 13, color: toneOf(analysis.change_pct) },
+          }, `${currency(analysis.price)}　${percent(analysis.change_pct)}`),
+          h('button', {
+            key: 'close',
+            type: 'button',
+            onClick: onClose,
+            style: { ...buttonStyle('ghost'), marginLeft: 4 },
+          }, t('closeDetail')),
+        ]),
+        h('p', {
+          key: 'oneLiner',
+          style: { margin: 0, fontSize: 13, lineHeight: 1.6, color },
+        }, verdict.oneLiner ?? ''),
+        h('div', { key: 'dims', style: { display: 'flex', gap: '10px 18px', flexWrap: 'wrap' } }, chips),
+        h('div', {
+          key: 'cols',
+          style: { display: 'flex', gap: 24, flexWrap: 'wrap', borderTop: `1px solid ${palette.border}`, paddingTop: 10 },
+        }, [
+          h('div', { key: 'basis', style: { flex: '1 1 300px', display: 'flex', flexDirection: 'column', gap: 6 } }, [
+            h('span', { key: 'head', style: { fontSize: 12, fontWeight: 600, color } }, t('basisTitle')),
+            bullets(verdict.reasons, palette.label),
+          ]),
+          opportunities.length > 0
+            ? h('div', { key: 'opportunities', style: { flex: '1 1 300px', display: 'flex', flexDirection: 'column', gap: 6 } }, [
+              h('span', { key: 'head', style: { fontSize: 12, fontWeight: 600, color: palette.up } }, t('opportunity')),
+              bullets(opportunities, palette.label),
+            ])
+            : null,
+          h('div', { key: 'risks', style: { flex: '1 1 300px', display: 'flex', flexDirection: 'column', gap: 6 } }, [
+            h('span', { key: 'head', style: { fontSize: 12, fontWeight: 600, color: palette.warn } }, t('risk')),
+            bullets(riskLines, palette.label),
+          ]),
+        ]),
+        h('div', {
+          key: 'levels',
+          style: { display: 'flex', gap: 18, flexWrap: 'wrap', borderTop: `1px solid ${palette.border}`, paddingTop: 10 },
+        }, [
+          levelItem(t('colAdd'), levels.add1),
+          levelItem(t('colTrial'), levels.trial),
+          levelItem(t('colReduce'), levels.reduce),
+          levelItem(t('colStop'), levels.stop),
+        ]),
+        tPlanBlock,
+        holdingMeta,
+        Array.isArray(analysis.warnings) && analysis.warnings.length > 0
+          ? h('p', {
+            key: 'warnings',
+            style: { margin: 0, fontSize: 11, color: palette.secondary, lineHeight: 1.6 },
+          }, `${t('warnings')}: ${analysis.warnings.join('；')}`)
+          : null,
+      ])
+    }
+
+    function ShareDialog(props) {
+      const { t, mode, position, onCancel, onConfirm } = props
+      const isEdit = mode === 'edit'
+      const [price, setPrice] = React.useState(String(isEdit ? position.price : position.last_price ?? position.price ?? ''))
+      const [quantity, setQuantity] = React.useState(isEdit ? String(position.quantity) : '')
+      const [busy, setBusy] = React.useState(false)
+      const [error, setError] = React.useState(null)
+
+      const titleKey = mode === 'add' ? 'addTitle' : mode === 'reduce' ? 'reduceTitle' : 'editTitle'
+      const hintKey = mode === 'add' ? 'addHint' : mode === 'reduce' ? 'reduceHint' : 'editHint'
+      const submitKey = mode === 'add' ? 'confirmAdd' : mode === 'reduce' ? 'confirmReduce' : 'confirmEdit'
+      const busyKey = mode === 'add' ? 'adding' : mode === 'reduce' ? 'reducing' : 'saving'
+
+      const submit = async (event) => {
+        if (event?.preventDefault) event.preventDefault()
+        const priceValue = Number(price)
+        if (!Number.isFinite(priceValue) || priceValue <= 0) {
+          setError(t('invalidPrice'))
+          return
+        }
+        const qty = Number(quantity)
+        if (!Number.isInteger(qty) || qty <= 0) {
+          setError(t('invalidQuantity'))
+          return
+        }
+        if (mode === 'reduce' && qty > Number(position.quantity)) {
+          setError(t('overHold', { qty: shares(position.quantity) }))
+          return
+        }
+        setBusy(true)
+        setError(null)
+        try {
+          await onConfirm({ price: priceValue, quantity: qty })
+        } catch (failure) {
+          setError(failure?.message ?? String(failure))
+          setBusy(false)
+        }
+      }
+
+      const inputStyle = {
+        width: '100%',
+        boxSizing: 'border-box',
+        padding: '7px 10px',
+        fontSize: 13,
+        color: palette.label,
+        background: palette.layer,
+        border: `1px solid ${palette.borderStrong}`,
+        borderRadius: 6,
+        outline: 'none',
+      }
+
+      return h('div', {
+        style: {
+          position: 'fixed',
+          inset: 0,
+          zIndex: 60,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: 'color-mix(in srgb, var(--dsw-alias-bg-overlay) 70%, transparent)',
+        },
+      }, h('form', {
+        onSubmit: submit,
+        style: {
+          width: 340,
+          padding: '18px 20px',
+          borderRadius: 10,
+          border: `1px solid ${palette.borderStrong}`,
+          background: palette.layer2,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 10,
+          color: palette.label,
+        },
+      }, [
+        h('div', { key: 'title', style: { fontSize: 14, fontWeight: 600 } }, t(titleKey, { code: position.code })),
+        h('p', {
+          key: 'hint',
+          style: { margin: 0, fontSize: 12, color: palette.secondary, lineHeight: 1.6 },
+        }, t(hintKey, { qty: shares(position.quantity) })),
+        h('div', { key: 'fields', style: { display: 'flex', gap: 10 } }, [
+          h('label', { key: 'price', style: { flex: 1, display: 'flex', flexDirection: 'column', gap: 4 } }, [
+            h('span', { key: 'label', style: { fontSize: 12, color: palette.secondary } }, t('sharePrice')),
+            h('input', {
+              key: 'input',
+              type: 'text',
+              inputMode: 'decimal',
+              autoFocus: true,
+              value: price,
+              onChange: (event) => setPrice(event.target.value),
+              style: inputStyle,
+            }),
+          ]),
+          h('label', { key: 'qty', style: { flex: 1, display: 'flex', flexDirection: 'column', gap: 4 } }, [
+            h('span', { key: 'label', style: { fontSize: 12, color: palette.secondary } }, t('shareQty')),
+            h('input', {
+              key: 'input',
+              type: 'text',
+              inputMode: 'numeric',
+              value: quantity,
+              onChange: (event) => setQuantity(event.target.value),
+              style: inputStyle,
+            }),
+          ]),
+        ]),
+        error ? h('p', {
+          key: 'error',
+          role: 'alert',
+          style: { margin: 0, fontSize: 12, color: palette.up, lineHeight: 1.5 },
+        }, error) : null,
+        h('div', { key: 'actions', style: { display: 'flex', justifyContent: 'flex-end', gap: 8, paddingTop: 4 } }, [
+          h('button', { key: 'cancel', type: 'button', onClick: onCancel, style: buttonStyle('ghost'), disabled: busy }, t('cancel')),
+          h('button', { key: 'ok', type: 'submit', style: buttonStyle('primary'), disabled: busy }, busy ? t(busyKey) : t(submitKey)),
+        ]),
+      ]))
+    }
+
+        function CloseDialog(props) {
+      const { t, target, onCancel, onConfirm } = props
+      const [price, setPrice] = React.useState('')
+      const [busy, setBusy] = React.useState(false)
+      const [error, setError] = React.useState(null)
+
+      const submit = async (event) => {
+        if (event?.preventDefault) event.preventDefault()
+        const value = Number(price)
+        if (!Number.isFinite(value) || value <= 0) {
+          setError(t('invalidPrice'))
+          return
+        }
+        setBusy(true)
+        setError(null)
+        try {
+          await onConfirm(value)
+        } catch (failure) {
+          setError(failure?.message ?? String(failure))
+          setBusy(false)
+        }
+      }
+
+      const inputStyle = {
+        width: '100%',
+        boxSizing: 'border-box',
+        padding: '7px 10px',
+        fontSize: 13,
+        color: palette.label,
+        background: palette.layer,
+        border: `1px solid ${palette.borderStrong}`,
+        borderRadius: 6,
+        outline: 'none',
+      }
+
+      return h('div', {
+        style: {
+          position: 'fixed',
+          inset: 0,
+          zIndex: 60,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: 'color-mix(in srgb, var(--dsw-alias-bg-overlay) 70%, transparent)',
+        },
+      }, h('form', {
+        onSubmit: submit,
+        style: {
+          width: 320,
+          padding: '18px 20px',
+          borderRadius: 10,
+          border: `1px solid ${palette.borderStrong}`,
+          background: palette.layer2,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 10,
+          color: palette.label,
+        },
+      }, [
+        h('div', { key: 'title', style: { fontSize: 14, fontWeight: 600 } }, t('closeTitle', { code: target.code })),
+        h('p', { key: 'hint', style: { margin: 0, fontSize: 12, color: palette.secondary, lineHeight: 1.6 } }, t('closeHint')),
+        h('label', { key: 'label', style: { fontSize: 12, color: palette.secondary } }, t('closePrice')),
+        h('input', {
+          key: 'input',
+          type: 'text',
+          inputMode: 'decimal',
+          autoFocus: true,
+          value: price,
+          onChange: (event) => setPrice(event.target.value),
+          style: inputStyle,
+        }),
+        error ? h('p', { key: 'error', style: { margin: 0, fontSize: 12, color: palette.up } }, error) : null,
+        h('div', { key: 'actions', style: { display: 'flex', justifyContent: 'flex-end', gap: 8, paddingTop: 4 } }, [
+          h('button', {
+            key: 'cancel',
+            type: 'button',
+            onClick: onCancel,
+            style: buttonStyle('ghost'),
+            disabled: busy,
+          }, t('cancel')),
+          h('button', {
+            key: 'ok',
+            type: 'submit',
+            style: buttonStyle('primary'),
+            disabled: busy,
+          }, busy ? t('closing') : t('confirmClose')),
+        ]),
+      ]))
+    }
+
+    function AddDialog(props) {
+      const { t, row, onCancel, onConfirm } = props
+      const [price, setPrice] = React.useState(row?.price ? String(row.price) : '')
+      const [quantity, setQuantity] = React.useState('')
+      const [busy, setBusy] = React.useState(false)
+      const [error, setError] = React.useState(null)
+
+      const submit = async (event) => {
+        if (event?.preventDefault) event.preventDefault()
+        const value = Number(price)
+        const shares = Number(quantity)
+        if (!Number.isFinite(value) || value <= 0) {
+          setError(t('invalidPrice'))
+          return
+        }
+        if (!Number.isInteger(shares) || shares <= 0) {
+          setError(t('invalidQuantity'))
+          return
+        }
+        setBusy(true)
+        setError(null)
+        try {
+          await onConfirm(value, shares)
+        } catch (failure) {
+          setError(failure?.message ?? String(failure))
+          setBusy(false)
+        }
+      }
+
+      const inputStyle = {
+        width: '100%',
+        boxSizing: 'border-box',
+        padding: '7px 10px',
+        fontSize: 13,
+        color: palette.label,
+        background: palette.layer,
+        border: `1px solid ${palette.borderStrong}`,
+        borderRadius: 6,
+        outline: 'none',
+      }
+
+      return h('div', {
+        style: {
+          position: 'fixed',
+          inset: 0,
+          zIndex: 60,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: 'color-mix(in srgb, var(--dsw-alias-bg-overlay) 70%, transparent)',
+        },
+      }, h('form', {
+        onSubmit: submit,
+        style: {
+          width: 340,
+          padding: '18px 20px',
+          borderRadius: 10,
+          border: `1px solid ${palette.borderStrong}`,
+          background: palette.layer2,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 10,
+          color: palette.label,
+        },
+      }, [
+        h('div', {
+          key: 'title',
+          style: { fontSize: 14, fontWeight: 600 },
+        }, `${t('addPosition')} ${row?.code ?? ''}`),
+        row?.name ? h('div', { key: 'name', style: { fontSize: 12, color: palette.secondary } }, row.name) : null,
+        h('p', { key: 'hint', style: { margin: 0, fontSize: 12, color: palette.secondary, lineHeight: 1.6 } }, t('addHint')),
+        h('label', { key: 'priceLabel', style: { fontSize: 12, color: palette.secondary } }, t('buyPrice')),
+        h('input', {
+          key: 'price',
+          type: 'text',
+          inputMode: 'decimal',
+          autoFocus: true,
+          value: price,
+          onChange: (event) => setPrice(event.target.value),
+          style: inputStyle,
+        }),
+        h('label', { key: 'qtyLabel', style: { fontSize: 12, color: palette.secondary } }, t('qtyShares')),
+        h('input', {
+          key: 'quantity',
+          type: 'text',
+          inputMode: 'numeric',
+          value: quantity,
+          onChange: (event) => setQuantity(event.target.value),
+          style: inputStyle,
+        }),
+        error ? h('p', { key: 'error', style: { margin: 0, fontSize: 12, color: palette.up } }, error) : null,
+        h('div', { key: 'actions', style: { display: 'flex', justifyContent: 'flex-end', gap: 8, paddingTop: 4 } }, [
+          h('button', {
+            key: 'cancel',
+            type: 'button',
+            onClick: onCancel,
+            style: buttonStyle('ghost'),
+            disabled: busy,
+          }, t('cancel')),
+          h('button', {
+            key: 'ok',
+            type: 'submit',
+            style: buttonStyle('primary'),
+            disabled: busy,
+          }, busy ? t('adding') : t('confirmAdd')),
+        ]),
+      ]))
+    }
+
+    /* ----------------------------------------------------------------- page */
+
+    function Page(props) {
+      const t = props.t
+      const [tab, setTab] = React.useState('recommend')
+      const [target, setTarget] = React.useState(null)
+      const [adding, setAdding] = React.useState(null)
+      const [ticket, setTicket] = React.useState(null)
+      const [selected, setSelected] = React.useState(null)
+      const selectedRef = React.useRef(null)
+      const [analysis, setAnalysis] = React.useState({ status: 'idle' })
+      const [excludeHeld, setExcludeHeld] = React.useState(false)
+      const [month, setMonth] = React.useState('')
+      const scan = useResource(loadScan)
+      const positions = useResource(loadPositions)
+      const history = useResource(loadHistory)
+
+      const current = tab === 'recommend' ? scan : tab === 'positions' ? positions : history
+      const refresh = React.useCallback(() => {
+        if (tab === 'recommend') scan.reload(excludeHeld)
+        else if (tab === 'positions') positions.reload()
+        else history.reload(month)
+      }, [tab, excludeHeld, month, scan.reload, positions.reload, history.reload])
+
+      const toggleHeld = (value) => {
+        setExcludeHeld(value)
+        scan.reload(value)
+      }
+
+      const changeMonth = (value) => {
+        setMonth(value)
+        history.reload(value)
+      }
+
+      // A kept selection must disappear when a fresh scan no longer lists it.
+      React.useEffect(() => {
+        if (selected === null || tab !== 'recommend' || current.data === null) return
+        const rows = Array.isArray(current.data.candidates) ? current.data.candidates : []
+        if (rows.length > 0 && !rows.some((row) => row.code === selected)) {
+          selectedRef.current = null
+          setSelected(null)
+        }
+      }, [selected, tab, current.data])
+
+      // Entering the positions tab refreshes every quote once, so the prices and
+      // P&L you look at are today's, not whatever stock_refresh last wrote.
+      const autoRefreshed = React.useRef(false)
+      React.useEffect(() => {
+        if (tab !== 'positions' || autoRefreshed.current) return undefined
+        autoRefreshed.current = true
+        let cancelled = false
+        request('refresh', {})
+          .then(() => { if (!cancelled) positions.reload() })
+          .catch(() => {})
+        return () => { cancelled = true }
+      }, [tab])
+
+      const runAnalysis = React.useCallback(async (code) => {
+        setAnalysis({ status: 'loading' })
+        try {
+          const value = await request('analyze', { code })
+          setAnalysis({ status: 'ready', data: value })
+        } catch (failure) {
+          setAnalysis({ status: 'error', error: failure?.message ?? String(failure) })
+        }
+      }, [])
+
+      // Rows keep the click handler from the render they came from, so the
+      // "same row again closes it" decision must read a ref, not stale state.
+      const pickCode = (code) => {
+        if (selectedRef.current === code) {
+          selectedRef.current = null
+          setSelected(null)
+          setAnalysis({ status: 'idle' })
+          return
+        }
+        selectedRef.current = code
+        setSelected(code)
+        runAnalysis(code)
+      }
+
+      const pickCandidate = pickCode
+      const pickPosition = pickCode
+
+      const addPosition = async (price, quantity) => {
+        await request('open', {
+          code: adding.code,
+          name: adding.name,
+          price,
+          quantity,
+        })
+        setAdding(null)
+        positions.reload()
+        scan.reload()
+      }
+
+      const openTicket = (mode, position) => setTicket({ mode, position })
+
+      const submitTicket = async ({ price, quantity }) => {
+        const { mode, position } = ticket
+        if (mode === 'add') {
+          await request('open', {
+            code: position.code,
+            name: position.name,
+            price,
+            quantity,
+          })
+        } else if (mode === 'reduce') {
+          await request('reduce', { code: position.code, price, quantity })
+        } else {
+          await request('edit', { code: position.code, price, quantity })
+        }
+        setTicket(null)
+        positions.reload()
+        scan.reload()
+        if (mode === 'reduce') history.reload()
+      }
+
+      const closePosition = async (price) => {
+        await request('close', { code: target.code, close_price: price })
+        setTarget(null)
+        setSelected(null)
+        setAnalysis({ status: 'idle' })
+        positions.reload()
+        history.reload()
+        scan.reload()
+      }
+
+      const tabs = [
+        { id: 'recommend', label: t('tabRecommend') },
+        { id: 'positions', label: t('tabPositions') },
+        { id: 'history', label: t('tabHistory') },
+      ]
+
+      const busy = current.status === 'refreshing'
+
+      const content = () => {
+        const failedTitle = tab === 'recommend'
+          ? t('scanFailed')
+          : tab === 'positions' ? t('positionsFailed') : t('historyFailed')
+        if (current.status === 'error') {
+          return h(Notice, {
+            t,
+            title: failedTitle,
+            body: current.error ?? '',
+            action: { label: t('retry'), onClick: current.reload },
+          })
+        }
+        if (current.data === null) {
+          return h(Notice, { t, title: t('loading'), body: '' })
+        }
+        if (tab === 'recommend') {
+          const empty = current.data.unconfigured !== true && (current.data.candidates ?? []).length === 0
+          if (empty) return h(Notice, { t, title: t('emptyScan'), body: '' })
+          const rows = Array.isArray(current.data.candidates) ? current.data.candidates : []
+          return h('div', {
+            key: 'recommend-layout',
+            style: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, gap: 12 },
+          }, [
+            h(RecommendTable, {
+              key: 'table',
+              t,
+              data: current.data,
+              picked: selected,
+              onPick: pickCandidate,
+              onAdd: (row) => setAdding(row),
+              excludeHeld,
+              onToggleHeld: toggleHeld,
+            }),
+            h(AnalysisPanel, {
+              key: 'analysis',
+              t,
+              code: selected,
+              state: analysis,
+              onRetry: () => (selected ? runAnalysis(selected) : undefined),
+              onClose: () => {
+                setSelected(null)
+                setAnalysis({ status: 'idle' })
+              },
+            }),
+          ])
+        }
+        if (tab === 'positions') {
+          if ((current.data.positions ?? []).length === 0) {
+            return h(Notice, { t, title: t('emptyPositions'), body: '' })
+          }
+          return h('div', {
+            key: 'positions-layout',
+            style: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, gap: 12 },
+          }, [
+            h('div', { key: 'table', style: { flex: '0 0 auto', overflow: 'auto' } },
+              h(PositionsTable, {
+                t,
+                data: current.data,
+                onClose: setTarget,
+                onAdd: (row) => openTicket('add', row),
+                onReduce: (row) => openTicket('reduce', row),
+                onEdit: (row) => openTicket('edit', row),
+                picked: selected,
+                onPick: pickPosition,
+              })),
+            h(AnalysisPanel, {
+              key: 'analysis',
+              t,
+              code: selected,
+              state: analysis,
+              onRetry: () => (selected ? runAnalysis(selected) : undefined),
+              onClose: () => {
+                setSelected(null)
+                setAnalysis({ status: 'idle' })
+              },
+            }),
+          ])
+        }
+        if ((current.data.closed ?? []).length === 0) {
+          return h(Notice, { t, title: t('emptyHistory'), body: '' })
+        }
+        return h(HistoryTable, { t, data: current.data, month, onMonthChange: changeMonth })
+      }
+
+      return h('div', {
+        style: {
+          display: 'flex',
+          flexDirection: 'column',
+          width: '100%',
+          height: '100%',
+          minHeight: 0,
+          boxSizing: 'border-box',
+          padding: '16px 20px',
+          gap: 12,
+          color: palette.label,
+        },
+      }, [
+        h('header', {
+          key: 'header',
+          style: { display: 'flex', alignItems: 'center', gap: 12, flexShrink: 0, flexWrap: 'wrap' },
+        }, [
+          h('span', { key: 'title', style: { fontSize: 16, fontWeight: 600 } }, t('nav')),
+          h('div', {
+            key: 'right',
+            style: { marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10 },
+          }, [
+            h('div', {
+              key: 'tabs',
+              style: {
+                display: 'flex',
+                gap: 2,
+                padding: 2,
+                borderRadius: 8,
+                background: palette.layer,
+                border: `1px solid ${palette.border}`,
+              },
+            }, tabs.map((item) => h('button', {
+              key: item.id,
+              type: 'button',
+              onClick: () => {
+                setTab(item.id)
+                setSelected(null)
+                setAnalysis({ status: 'idle' })
+              },
+              style: {
+                border: 'none',
+                borderRadius: 6,
+                padding: '4px 12px',
+                fontSize: 12,
+                cursor: 'pointer',
+                background: tab === item.id ? palette.bgActive : 'transparent',
+                color: tab === item.id ? palette.label : palette.secondary,
+                fontWeight: tab === item.id ? 600 : 400,
+              },
+            }, item.label))),
+            h('button', {
+              key: 'refresh',
+              type: 'button',
+              onClick: refresh,
+              disabled: busy,
+              title: t('refresh'),
+              style: { ...buttonStyle('ghost'), opacity: busy ? 0.6 : 1 },
+            }, busy ? t('refreshing') : t('refresh')),
+            h('span', {
+              key: 'stamp',
+              style: { fontSize: 12, color: palette.secondary, whiteSpace: 'nowrap' },
+            }, current.at ? `${t('updatedAt')} ${timeText(current.at)}` : ''),
+          ]),
+        ]),
+        h('div', {
+          key: 'body',
+          style: { flex: 1, minHeight: 0, overflow: 'auto' },
+        }, content()),
+        adding ? h(AddDialog, {
+          key: 'add-dialog',
+          t,
+          row: adding,
+          onCancel: () => setAdding(null),
+          onConfirm: addPosition,
+        }) : null,
+        ticket ? h(ShareDialog, {
+          // Keyed by mode and code: switching from 减仓 to 编辑 must mount a new
+          // dialog, otherwise React reuses the instance and keeps the old inputs.
+          key: `share-dialog-${ticket.mode}-${ticket.position.code}`,
+          t,
+          mode: ticket.mode,
+          position: ticket.position,
+          onCancel: () => setTicket(null),
+          onConfirm: submitTicket,
+        }) : null,
+        target ? h(CloseDialog, {
+          key: 'dialog',
+          t,
+          target,
+          onCancel: () => setTarget(null),
+          onConfirm: closePosition,
+        }) : null,
+      ])
+    }
+
+    function PanelIcon(props) {
+      const size = typeof props.size === 'number' && props.size > 0 ? props.size : 18
+      return h('svg', {
+        width: size,
+        height: size,
+        viewBox: '0 0 24 24',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.7,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        'aria-hidden': 'true',
+        style: { display: 'block', opacity: props.active === false ? 0.7 : 1 },
+      }, [
+        h('path', { key: 'axis', d: 'M4 20V4' }),
+        h('path', { key: 'base', d: 'M4 20h16' }),
+        h('path', { key: 'line', d: 'M7 15.5l4-4.5 3 2.5 5-6' }),
+        h('circle', { key: 'dot', cx: 19, cy: 7.5, r: 1.4, fill: 'currentColor', stroke: 'none' }),
+      ])
+    }
+
+    const Boundary = typeof React.Component === 'function'
+      ? class extends React.Component {
+        constructor(props) {
+          super(props)
+          this.state = { error: null }
+        }
+
+        static getDerivedStateFromError(error) {
+          return { error }
+        }
+
+        render() {
+          if (this.state.error) {
+            return h('div', {
+              style: { padding: '20px 24px', color: palette.up, fontSize: 13 },
+            }, `页面渲染失败: ${this.state.error?.message ?? String(this.state.error)}`)
+          }
+          return this.props.children
+        }
+      }
+      : null
+
+    return {
+      inject: ['slots', 'locale'],
+      apply(ctx) {
+        const t = createTranslate(ctx.locale)
+        ctx.effect(() => ctx.locale.register(NS, { zh, en }), `${NS}: locale`)
+        const Panel = () => (Boundary === null ? h(Page, { t }) : h(Boundary, null, h(Page, { t })))
+        const Icon = (props) => h(PanelIcon, { size: props.size, active: props.active })
+        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+          name: 'sidebar.panellist',
+          id: NS,
+          order: 5,
+          label: () => t('nav'),
+          locale: NS,
+        }, Icon))
+        ctx.slots.inject('main', () => ctx.slots.register({
+          name: 'main',
+          key: NS,
+          locale: NS,
+        }, Panel))
+      },
+    }
+  },
+})
