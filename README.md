@@ -140,6 +140,22 @@ tab 是**同一页面内的状态切换**，没有额外 slot。窗口多宽表�
 返回里还有 `counts`（含 `excluded_boards: { growth, star }`，用来核对过滤确实发生）、
 `global`（外盘快照）、`warnings`、`scoring`（评分口径）与 `disclaimer`。
 
+### 数据源与容错
+
+行情分散在几个接口上，其中一个在部分网络下会被对端直接掐连接（`UND_ERR_SOCKET`），所以每条腿都有备源，备源生效时会往 `warnings` 写一条「改用 XX 数据源」：
+
+| 数据 | 首选 | 备源 |
+| --- | --- | --- |
+| 候选池 | 新浪涨幅榜 + 成交额榜（各 80 只） | — |
+| 日线（趋势、振幅） | 东方财富 `push2his` 日 K | 新浪 `CN_MarketData.getKLineData`（成交额用收盘价 × 成交量折算） |
+| 主力资金 | 东方财富 `fflow/kline` | 东方财富 `fflow/daykline` |
+| 公告 | 东方财富公告接口 | — |
+| 财务 | 东方财富 F10 主要指标 | — |
+| 外盘 | 东方财富 `ulist` 快照（道指/纳指/标普/恒指/日经） | — |
+
+缺哪条腿，对应维度就记 0 分并在 `reasons` 里说明（例如「日线不足 21 根，趋势无法判定」），
+不会用假数字凑分；`warnings` 会指明是哪个接口不可用。
+
 ## 行情源设置（凭据不进模型上下文）
 
 设置走宿主 settings schema（`export const Config`，schemastery 定义，字段带默认值与说明）：
@@ -182,7 +198,13 @@ npm pack --pack-destination "C:/Users/wangzr/.dsh/local-bundles"
 
 ```
 plugin_manager install_bundle registry="https://registry.npmjs.org" \
-  target="C:/Users/wangzr/.dsh/local-bundles/dsh-stock-tracker-0.13.0.tgz"
+  target="C:/Users/wangzr/.dsh/local-bundles/dsh-stock-tracker-0.13.2.tgz"
+```
+
+也可以直接从 npm 装同一个包：
+
+```
+plugin_manager install_bundle registry="https://registry.npmjs.org" target="dsh-stock-tracker"
 ```
 
 装好后 profile 的依赖是 `file:.../dsh-stock-tracker-0.5.1.tgz`，`node_modules/dsh-stock-tracker`
