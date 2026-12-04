@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Stock tracker",
+    "description": "Logs A-share positions in a local ledger at ~/.dsh/stock-tracker/ledger.json through three tools: stock_open records a buy (a repeat buy of the same code merges at the weighted-average cost), stock_refresh updates the last price from a live quote or from a price you pass, and ledger_view shows positions with portfolio totals. Every result carries computed pnl and pnl_pct, where pnl_pct is a percentage: 1.23 means +1.23%. Codes are 6-digit strings such as 000001. Only quote lookups on stock_refresh use the network; the ledger itself stays on this machine and survives disabling the plugin."
+  }
+}
