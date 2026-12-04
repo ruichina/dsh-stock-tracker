@@ -138,6 +138,16 @@ function fakeFetch(url) {
       },
     }));
   }
+  if (text.includes('fqkline/get')) {
+    // Tencent is the primary daily-kline source, so the stub has to answer it;
+    // otherwise every verdict would be produced from a fallback plus a warning.
+    const rows = [];
+    for (let index = 0; index < 40; index += 1) {
+      const close = (90 + index * 0.5).toFixed(2);
+      rows.push([`2026-10-${String((index % 28) + 1).padStart(2, '0')}`, close, close, close, close, '1000']);
+    }
+    return Promise.resolve(json({ data: { sh600519: { qfqday: rows } } }));
+  }
   if (text.includes('kline/get')) {
     const klines = [];
     for (let index = 0; index < 40; index += 1) {
