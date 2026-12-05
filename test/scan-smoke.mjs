@@ -29,6 +29,7 @@ const {
   scoreGlobal,
   scan,
   tierFor,
+  rejectionFor,
   DIMENSION_WEIGHTS,
 } = await import('../lib/scan.js')
 const { resolveSettings, publicSettings } = await import('../lib/settings.js')
@@ -136,9 +137,10 @@ function stubFetch(url) {
     return reply(base)
   }
   if (text.includes('kline/get')) {
-    const bars = Array.from({ length: 40 }, (_, i) => {
+    const bars = Array.from({ length: 70 }, (_, i) => {
       const close = 10 + i * 0.1
-      return `2026-10-${String((i % 28) + 1).padStart(2, '0')},${close},${close},${close},${close},100000,${close * 100000}`
+      const high = Number((close + 0.2).toFixed(2)); const low = Number((close - 0.2).toFixed(2));
+      return `2026-10-${String((i % 28) + 1).padStart(2, '0')},${close},${close},${high},${low},100000,${close * 100000}`
     })
     return reply({ data: { klines: bars } })
   }
@@ -303,6 +305,24 @@ check('levels carry anchors, ATR and a sizing hint', () => {
   assert.equal(typeof row.sizing.note, 'string')
   assert.equal(typeof row.distance_note, 'string')
   assert.ok(['ok', 'too_close', 'too_far', 'unknown'].includes(row.distance_code))
+})
+
+check('universe hygiene rejects ST, new listings, one-word boards and hot runners', () => {
+  assert.equal(rejectionFor({ name: 'ST 中天', structure: { count: 90, ret20: 5 }, amount: 5e8 }), 'ST／退市风险')
+  assert.equal(rejectionFor({ name: '平安银行', structure: { count: 30, ret20: 5 }, amount: 5e8 }), '上市不足 60 日')
+  assert.equal(rejectionFor({ name: '平安银行', structure: { count: 90, oneWord: true, ret20: 5 }, amount: 5e8 }), '一字板')
+  assert.equal(rejectionFor({ name: '平安银行', structure: { count: 90, ret20: 72 }, amount: 5e8 }), '近 20 日涨幅超过 60%')
+  assert.equal(rejectionFor({ name: '平安银行', structure: { count: 90, ret20: 5 }, amount: 1.2e8 }), '成交额不足 2 亿')
+  assert.equal(rejectionFor({ name: '平安银行', structure: { count: 90, ret20: 5 }, amount: 5e8 }), null)
+  assert.equal(rejectionFor({ name: '平安银行', structure: { count: 5 }, amount: 1e6, held: true }), null)
+})
+
+check('every row carries a status and a data-quality flag', () => {
+  for (const row of result.candidates) {
+    assert.ok(['待触发', '已回踩', '已突破', '已止损', '已止盈', '持仓中'].includes(row.status), row.status)
+    assert.ok(['正常', '存疑'].includes(row.data_quality))
+  }
+  assert.equal(typeof result.counts.rejected_universe, 'number')
 })
 
 console.log(`\nscan smoke: ${checks} checks, ${failed} failed`)
