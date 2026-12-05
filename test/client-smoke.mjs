@@ -96,6 +96,13 @@ const t = (key, vars) => {
     colReduce: '减仓',
     colStop: '止损',
     colStatus: '状态',
+    colAdvice: '建议',
+    adviceOpen: '建议建仓',
+    adviceAdd: '建议加仓',
+    adviceHold: '持有观察',
+    adviceWatch: '观察',
+    adviceReduce: '建议减仓',
+    adviceClose: '建议清仓',
     held: '持仓中 · 成本 {cost} · {move} {pct}',
     floatWin: '浮盈',
     floatLoss: '浮亏',
@@ -297,6 +304,11 @@ responses.set('scan', {
       held: true,
       held_cost: 1550,
       held_pnl_pct: 4.06,
+      action: 'add',
+      action_label: '加仓',
+      action_tone: 'up',
+      action_confidence: 0.8,
+      action_reason: '趋势和资金都站在你这边',
     },
     {
       code: '600000',
@@ -343,7 +355,8 @@ assert.match(text, /1,613\.00/)
 
 const highlighted = findAll(tree, (node) => node.type === 'tr' && String(node.props?.style?.boxShadow ?? '').includes('inset 3px'))
 assert.equal(highlighted.length, 1, 'only the held row is highlighted')
-assert.match(String(highlighted[0].props.style.background), /brand-primary\) 8%/)
+// 建仓/加仓的建议色优先于「已持仓」底色，两者都是品牌色系
+assert.match(String(highlighted[0].props.style.background), /brand-primary\) (8|10)%/)
 assert.match(text, /点一行持仓/)
 responses.set('analyze', {
   code: '600519',
@@ -389,6 +402,12 @@ assert.equal(rows.length, 2, 'both candidate rows are selectable')
 rows[0].props.onClick()
 text = await settle()
 assert.match(text, /加仓/, 'the candidate opens the same live verdict the positions tab uses')
+// The row itself must carry the verdict, not just the panel below the table.
+assert.match(text, /建议加仓/, 'the recommend row shows its advice badge')
+const advisedRow = findAll(tree, (node) => node.type === 'tr' && textOf(node).includes('建议加仓'))[0]
+assert.ok(advisedRow, 'advised row exists')
+assert.match(String(advisedRow.props.style.boxShadow), /inset 3px 0 0/, 'advised row keeps a solid left bar')
+assert.match(String(advisedRow.props.style.background), /10%/, 'advised row is tinted, not just recoloured')
 assert.match(text, /趋势满分 2\/2/)
 assert.match(text, /机会/)
 assert.match(text, /回踩不破就是低吸机会/)
@@ -488,8 +507,14 @@ await settle()
 assert.ok(calls.some((call) => call.route === 'refresh'), 'opening the tab refreshes quotes once')
 findAll(tree, (node) => node.type === 'button' && textOf(node) === '刷新')[0].props.onClick()
 text = await settle()
+// The verdict effect waits for the positions payload, so it is registered after
+// the first draw; the harness needs one more flush to run it.
+runEffects()
+text = await settle()
 assert.match(text, /止损价/)
 assert.match(text, /距止损/)
+// Each held row paints the verdict fetched from /analyze, before any click.
+assert.match(text, /建议加仓/, 'held row carries its own advice badge')
 assert.match(text, /总市值/)
 assert.match(text, /最大单一持仓占比/)
 assert.match(text, /12,600\.00/)

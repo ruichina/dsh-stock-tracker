@@ -217,7 +217,7 @@ npm pack --pack-destination "C:/Users/wangzr/.dsh/local-bundles"
 
 ```
 plugin_manager install_bundle registry="https://registry.npmjs.org" \
-  target="C:/Users/wangzr/.dsh/local-bundles/dsh-stock-tracker-0.15.4.tgz"
+  target="C:/Users/wangzr/.dsh/local-bundles/dsh-stock-tracker-0.16.0.tgz"
 ```
 
 也可以直接从 npm 装同一个包：
@@ -267,6 +267,20 @@ profile 里。
 ```bash
 npm test   # ledger 19 + client 24 + route 19 + scan 14
 ```
+
+## 建议标识
+
+推荐表和持仓表的每一行都带一个建议徽章，规则与 `/analyze` 完全同一套（`lib/decide.js`，scanner 与 analyzer 共用）：
+
+| 徽章 | 含义 | 行内表现 |
+| --- | --- | --- |
+| 建议建仓 | 空仓且评分够格 | 品牌色 10% 底 + 左侧 3px 实色竖条 + 加粗 |
+| 建议加仓 | 已持仓且趋势/资金支持 | 同上 |
+| 持有观察 / 观察 | 不急着动 | 无底色 |
+| 建议减仓 | 趋势或资金掉分 | 警示色 8% 底 + 3px 竖条 |
+| 建议清仓 | 跌破止损或评分过低 | 亏损色 10% 底 + 3px 竖条 |
+
+持仓行的徽章由页面进入时对每只持仓各调一次 `/analyze` 得到，因此和点开行看到的面板结论永远一致；推荐行的徽章随扫描结果一起返回（`candidate.action / action_label / action_tone / action_confidence / action_reason`）。
 
 ## 实时分析规则
 

@@ -84,6 +84,13 @@ window.__ModuleLoader__.load({
       colReduce: '减仓',
       colStop: '止损',
       colStatus: '状态',
+      colAdvice: '建议',
+      adviceOpen: '建议建仓',
+      adviceAdd: '建议加仓',
+      adviceHold: '持有观察',
+      adviceWatch: '观察',
+      adviceReduce: '建议减仓',
+      adviceClose: '建议清仓',
       held: '持仓中 · 成本 {cost} · {move} {pct}',
       floatWin: '浮盈',
       floatLoss: '浮亏',
@@ -218,6 +225,13 @@ window.__ModuleLoader__.load({
       colReduce: 'Trim',
       colStop: 'Stop',
       colStatus: 'Status',
+      colAdvice: 'Advice',
+      adviceOpen: 'Open',
+      adviceAdd: 'Add',
+      adviceHold: 'Hold',
+      adviceWatch: 'Watch',
+      adviceReduce: 'Trim',
+      adviceClose: 'Exit',
       held: 'Held · cost {cost} · {move} {pct}',
       floatWin: 'up',
       floatLoss: 'down',
@@ -628,6 +642,7 @@ window.__ModuleLoader__.load({
         h('th', { key: 'add', style: headCell() }, t('colAdd')),
         h('th', { key: 'reduce', style: headCell() }, t('colReduce')),
         h('th', { key: 'stop', style: headCell() }, t('colStop')),
+        h('th', { key: 'advice', style: headCell() }, t('colAdvice')),
         h('th', { key: 'status', style: headCell('left') }, t('colStatus')),
         h('th', { key: 'addPos', style: { ...headCell('right'), width: 56 } }, ''),
       ])
@@ -639,6 +654,7 @@ window.__ModuleLoader__.load({
         h('td', { key: 'price', style: { ...cell(), color: palette.warn } }, t('unconfigured')),
         ...['trial', 'add', 'reduce', 'stop'].map((key) =>
           h('td', { key, style: { ...cell(), color: palette.warn } }, t('unconfigured'))),
+        h('td', { key: 'advice', style: { ...cell(), color: palette.warn } }, t('unconfigured')),
         h('td', { key: 'status', style: cell('left') }, t('unsupported')),
         h('td', { key: 'addPos', style: cell('right') }, ''),
       ])
@@ -646,14 +662,18 @@ window.__ModuleLoader__.load({
       const body = rows.map((row) => {
         const held = row.held === true
         const chosen = picked === row.code
-        const heldStyle = held || chosen
+        const pickedStyle = chosen
           ? {
-            background: chosen
-              ? 'color-mix(in srgb, var(--dsw-alias-brand-primary) 14%, transparent)'
-              : 'color-mix(in srgb, var(--dsw-alias-brand-primary) 8%, transparent)',
+            background: 'color-mix(in srgb, var(--dsw-alias-brand-primary) 14%, transparent)',
             boxShadow: 'inset 3px 0 0 var(--dsw-alias-brand-primary)',
           }
-          : {}
+          : held
+            ? {
+              background: 'color-mix(in srgb, var(--dsw-alias-brand-primary) 8%, transparent)',
+              boxShadow: 'inset 3px 0 0 var(--dsw-alias-brand-primary)',
+            }
+            : {}
+        const heldStyle = adviceRowStyle(row.action, pickedStyle)
         const levels = row.levels ?? {}
         const statusText = held
           ? t('held', {
@@ -676,6 +696,7 @@ window.__ModuleLoader__.load({
           h('td', { key: 'add', style: { ...cell(), color: palette.secondary } }, currency(levels.add1)),
           h('td', { key: 'reduce', style: { ...cell(), color: palette.secondary } }, currency(levels.reduce)),
           h('td', { key: 'stop', style: { ...cell(), color: palette.warn } }, currency(levels.stop)),
+          h('td', { key: 'advice', style: cell() }, h(AdviceBadge, { t, action: row.action })),
           h('td', {
             key: 'status',
             style: { ...cell('left'), color: held ? toneOf(row.held_pnl_pct) : palette.secondary },
@@ -758,12 +779,12 @@ window.__ModuleLoader__.load({
      * its distance come from the Host, so the page only formats them.
      */
     function PositionsTable(props) {
-      const { t, data, onClose, onAdd, onReduce, onEdit, picked, onPick } = props
+      const { t, data, onClose, onAdd, onReduce, onEdit, picked, onPick, verdicts } = props
       const positions = Array.isArray(data.positions) ? data.positions : []
       const totals = data.totals ?? {}
       const header = [
         t('colCode'), t('colName'), t('colQty'), t('colCost'), t('colLast'),
-        t('colPnl'), t('colPnlPct'), t('colTPnl'), t('colStopPrice'), t('colStopDist'), t('colAction'),
+        t('colPnl'), t('colPnlPct'), t('colTPnl'), t('colStopPrice'), t('colStopDist'), t('colAdvice'), t('colAction'),
       ]
       const cells = (row) => [
         h('td', { key: 'code', style: cellStyle('left') }, row.code),
@@ -779,6 +800,11 @@ window.__ModuleLoader__.load({
         }, Number(row.realized_pnl) === 0 ? '—' : signedCurrency(row.realized_pnl)),
         h('td', { key: 'stop', style: cellStyle() }, currency(row.stop)),
         h('td', { key: 'dist', style: cellStyle() }, percent(row.stop_distance_pct)),
+        h('td', { key: 'advice', style: cellStyle() }, h(AdviceBadge, {
+          t,
+          action: verdicts?.[row.code]?.action,
+          compact: true,
+        })),
         h('td', {
           key: 'actions',
           style: { ...cellStyle('right'), width: 208 },
@@ -834,16 +860,23 @@ window.__ModuleLoader__.load({
               whiteSpace: 'nowrap',
             },
           }, label)))),
-          h('tbody', { key: 'body' }, positions.map((row) => h('tr', {
-            key: row.code,
-            onClick: () => onPick(row.code),
-            'aria-selected': picked === row.code,
-            style: {
-              cursor: 'pointer',
-              background: picked === row.code ? `color-mix(in srgb, ${palette.brand} 14%, transparent)` : 'transparent',
-              boxShadow: picked === row.code ? `inset 3px 0 0 ${palette.brand}` : 'none',
-            },
-          }, cells(row)))),
+          h('tbody', { key: 'body' }, positions.map((row) => {
+            const pickedStyle = picked === row.code
+              ? {
+                background: `color-mix(in srgb, ${palette.brand} 14%, transparent)`,
+                boxShadow: `inset 3px 0 0 ${palette.brand}`,
+              }
+              : {}
+            return h('tr', {
+              key: row.code,
+              onClick: () => onPick(row.code),
+              'aria-selected': picked === row.code,
+              style: {
+                cursor: 'pointer',
+                ...adviceRowStyle(verdicts?.[row.code]?.action, pickedStyle),
+              },
+            }, cells(row))
+          })),
         ]),
         h('div', {
           key: 'metrics',
@@ -863,6 +896,70 @@ window.__ModuleLoader__.load({
 
     const DIM_ORDER = ['capital', 'trend', 'catalyst', 'performance', 'global']
     const ACTION_TONE = { open: 'up', add: 'up', hold: 'secondary', watch: 'secondary', reduce: 'warn', close: 'down' }
+    const ADVICE_KEYS = {
+      open: 'adviceOpen',
+      add: 'adviceAdd',
+      hold: 'adviceHold',
+      watch: 'adviceWatch',
+      reduce: 'adviceReduce',
+      close: 'adviceClose',
+    }
+
+    /** Badge colour per verdict: 建仓/加仓 用品牌色，减仓 用警示色，清仓 用亏损色。 */
+    function adviceColor(action) {
+      if (action === 'open' || action === 'add') return palette.brand
+      if (action === 'reduce') return palette.warn
+      if (action === 'close') return palette.down
+      return palette.secondary
+    }
+
+    /**
+     * The row-level marking. 建仓 gets a solid brand bar plus a tinted row so it
+     * reads at a glance; held-and-清仓 rows get the loss colour instead. Plain
+     * text colour changes were explicitly not enough.
+     */
+    function adviceRowStyle(action, fallback) {
+      if (action === 'open' || action === 'add') {
+        return {
+          background: `color-mix(in srgb, ${palette.brand} 10%, transparent)`,
+          boxShadow: `inset 3px 0 0 ${palette.brand}`,
+          fontWeight: 500,
+        }
+      }
+      if (action === 'close') {
+        return {
+          background: `color-mix(in srgb, ${palette.down} 10%, transparent)`,
+          boxShadow: `inset 3px 0 0 ${palette.down}`,
+        }
+      }
+      if (action === 'reduce') {
+        return {
+          background: `color-mix(in srgb, ${palette.warn} 8%, transparent)`,
+          boxShadow: `inset 3px 0 0 ${palette.warn}`,
+        }
+      }
+      return fallback
+    }
+
+    function AdviceBadge(props) {
+      const { t, action, compact } = props
+      if (!action) return h('span', null, '—')
+      const tone = adviceColor(action)
+      return h('span', {
+        style: {
+          display: 'inline-block',
+          padding: compact ? '1px 6px' : '2px 8px',
+          borderRadius: 999,
+          fontSize: 11.5,
+          fontWeight: 600,
+          lineHeight: 1.5,
+          color: tone,
+          border: `1px solid ${tone}`,
+          background: `color-mix(in srgb, ${tone} 14%, transparent)`,
+          whiteSpace: 'nowrap',
+        },
+      }, t(ADVICE_KEYS[action] ?? action))
+    }
 
     /**
      * Live read on one held stock. Rendered entirely from the Host's /analyze
@@ -1410,6 +1507,7 @@ window.__ModuleLoader__.load({
       const [selected, setSelected] = React.useState(null)
       const selectedRef = React.useRef(null)
       const [analysis, setAnalysis] = React.useState({ status: 'idle' })
+      const [verdicts, setVerdicts] = React.useState({})
       const [excludeHeld, setExcludeHeld] = React.useState(false)
       const [month, setMonth] = React.useState('')
       const scan = useResource(loadScan)
@@ -1455,6 +1553,34 @@ window.__ModuleLoader__.load({
           .catch(() => {})
         return () => { cancelled = true }
       }, [tab])
+
+      // Every held row carries its own verdict, fetched from the same /analyze
+      // endpoint the detail panel uses — a table badge must never be a guess.
+      const positionsSignature = Array.isArray(positions.data?.positions)
+        ? positions.data.positions.map((row) => `${row.code}@${row.last_price}`).join(',')
+        : ''
+      React.useEffect(() => {
+        if (tab !== 'positions' || positionsSignature === '') {
+          if (tab !== 'positions') setVerdicts({})
+          return undefined
+        }
+        const rows = Array.isArray(positions.data?.positions) ? positions.data.positions : []
+        let cancelled = false
+        Promise.all(rows.map(async (row) => {
+          try {
+            const value = await request('analyze', { code: row.code })
+            return [row.code, { action: value?.verdict?.action ?? null, label: value?.verdict?.label ?? null }]
+          } catch (error) {
+            return [row.code, { action: null, error: error?.message ?? String(error) }]
+          }
+        })).then((pairs) => {
+          if (cancelled) return
+          const next = {}
+          for (const [code, value] of pairs) next[code] = value
+          setVerdicts(next)
+        })
+        return () => { cancelled = true }
+      }, [tab, positionsSignature])
 
       const runAnalysis = React.useCallback(async (code) => {
         setAnalysis({ status: 'loading' })
@@ -1599,6 +1725,7 @@ window.__ModuleLoader__.load({
                 onEdit: (row) => openTicket('edit', row),
                 picked: selected,
                 onPick: pickPosition,
+                verdicts,
               })),
             h(AnalysisPanel, {
               key: 'analysis',

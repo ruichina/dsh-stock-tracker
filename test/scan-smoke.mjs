@@ -215,6 +215,18 @@ check('each candidate explains its opportunity and its risk', () => {
   }
 })
 
+check('every candidate carries the same verdict table the page paints', () => {
+  const allowed = ['open', 'add', 'hold', 'watch', 'reduce', 'close']
+  for (const candidate of result.candidates) {
+    assert.ok(allowed.includes(candidate.action), `unknown action ${candidate.action}`)
+    assert.equal(typeof candidate.action_label, 'string')
+    assert.ok(candidate.action_label.length > 0)
+    assert.ok(['brand', 'secondary', 'warn', 'loss'].includes(candidate.action_tone))
+    assert.equal(typeof candidate.action_confidence, 'number')
+    assert.equal(typeof candidate.action_reason, 'string')
+  }
+})
+
 check('factor weights are reported and default to equal', () => {
   assert.equal(result.factor_weights.source, 'equal')
   assert.equal(result.factor_weights.computed_at, null)
