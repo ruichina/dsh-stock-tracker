@@ -35,6 +35,7 @@ import {
   stopPrice,
 } from './lib/ledger.js'
 import { fetchQuote } from './lib/quotes.js'
+import { normalizeHorizon, reviewScanHistory } from './lib/review-store.js'
 import {
   Config,
   isQuoteSourceConfigured,
@@ -708,6 +709,45 @@ export function apply(ctx, config) {
     })))
 
     disposers.push(ctx.tools.register(defineTool({
+      name: 'stock_review',
+      description:
+        '复盘：把历史上「建仓档」的推荐按前向收益统计一遍，看评分模型到底准不准。'
+        + '每次 stock_scan 跑完都会把 tier = open 的候选留痕（代码、日期、评分、建议试仓价、止损价、行业），'
+        + '这份记录只记建仓档——弱观察档写着「不挂买单」，不该算进胜率。'
+        + '这里按每分钟行情对的日线回看 horizon 个交易日，给出每条的 forward_pct 与整体命中率、平均收益、盈亏比。'
+        + '没有留痕记录时返回 count 0，不会凭猜测给数字。',
+      parameters: {
+        horizon: {
+          type: 'integer',
+          description: '可选：前向收益天数（3–20，默认 5）。',
+        },
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            ok: { type: 'boolean', required: true },
+            horizon: { type: 'integer' },
+            records: { type: 'json' },
+            summary: { type: 'json' },
+            error: ERROR_PROP,
+          },
+        },
+        render: renderJson,
+      },
+      execute: async (args) => {
+        try {
+          const horizon = normalizeHorizon(args?.horizon)
+          const result = await reviewScanHistory({ horizon })
+          return { ok: true, horizon, records: result.records, summary: result.summary }
+        } catch (error) {
+          return failure(ctx, error)
+        }
+      },
+    })))
+
+    disposers.push(ctx.tools.register(defineTool({
       name: 'stock_close',
       description:
         '按指定价格清仓一只持仓：从持仓里移除，写入历史（closed），并算好已实现盈亏与持有天数。'
@@ -763,7 +803,7 @@ export function apply(ctx, config) {
     return () => {
       for (const dispose of disposers.splice(0)) dispose?.()
     }
-  }, 'dsh-stock-tracker: stock_open, stock_refresh, ledger_view, stock_close, stock_reduce, stock_edit, stock_scan and stock_calibrate tools')
+  }, 'dsh-stock-tracker: stock_open, stock_refresh, ledger_view, stock_close, stock_reduce, stock_edit, stock_scan, stock_calibrate and stock_review tools')
 
   // The settings page is a pure reader: one route, no writes, same numbers as
   // ledger_view. Registered on the authenticated Web channel so it inherits the
@@ -812,6 +852,22 @@ export function apply(ctx, config) {
 
     // Rank IC calibration: samples the live universe and rewrites factors.json.
     // The token, if any, stays on this machine — the response only carries weights.
+    disposers.push(registry.register({
+      path: `${API_PREFIX}/review`,
+      methods: ['POST'],
+      requestBody: 'buffered',
+      fetch: async (request) => {
+        try {
+          const body = await readJsonBody(request)
+          const horizon = normalizeHorizon(body?.horizon)
+          const result = await reviewScanHistory({ horizon })
+          return jsonResponse({ ok: true, value: { horizon, records: result.records, summary: result.summary } })
+        } catch (error) {
+          return jsonResponse({ ok: false, error: { code: 'REVIEW_FAILED', message: (error instanceof Error ? error.message : String(error)) } })
+        }
+      },
+    }))
+
     disposers.push(registry.register({
       path: `${API_PREFIX}/calibrate`,
       methods: ['POST'],
@@ -921,6 +977,7 @@ export function apply(ctx, config) {
                 sizing: candidate.sizing,
                 distance_note: candidate.distance_note,
                 distance_code: candidate.distance_code,
+                global_source: candidate.global_source,
                 reasons: candidate.reasons,
                 detail: candidate.detail,
                 held: candidate.held,

@@ -59,6 +59,8 @@ tab 是**同一页面内的状态切换**，没有额外 slot。窗口多宽表�
 | `stock_close` | `code`、`close_price` | 清仓：从持仓移除、写入 `closed`，返回 `realized_pnl` / `realized_pct` / `hold_days`；和页面清仓按钮走同一个方法。 |
 | `stock_reduce` | `code`、`price`、`quantity` | 减仓（做T的高抛）：成本均价不变，这一笔的已实现盈亏累加到持仓的 `realized_pnl`；卖光时自动写入一条 `closed`（含累计已实现盈亏）。和页面「减仓」同一方法。 |
 | `stock_edit` | `code`、`price`、`quantity` | 修正成本价与股数（修错用），不动现金也不影响已实现盈亏；和页面「编辑」同一方法。 |
+| `stock_review` | 可选 `horizon`（3–20，默认 5） | 复盘：把历史上「建仓档」的推荐按前向收益统计，给出每条 `forward_pct` 与整体命中率、平均收益、盈亏比。只统计建仓档——弱观察档写着「不挂买单」，不该算进胜率。 |
+| `stock_review` | 可选 `horizon`（3–20，默认 5） | 复盘：把历史上「建仓档」的推荐按前向收益统计，给出每条 `forward_pct` 与整体命中率、平均收益、盈亏比。只统计建仓档——弱观察档写着「不挂买单」，不该算进胜率。 |
 
 约定：
 
@@ -273,7 +275,7 @@ npm pack --pack-destination "C:/Users/wangzr/.dsh/local-bundles"
 
 ```
 plugin_manager install_bundle registry="https://registry.npmjs.org" \
-  target="C:/Users/wangzr/.dsh/local-bundles/dsh-stock-tracker-0.18.0.tgz"
+  target="C:/Users/wangzr/.dsh/local-bundles/dsh-stock-tracker-0.22.0.tgz"
 ```
 
 也可以直接从 npm 装同一个包：
@@ -410,3 +412,20 @@ npm test   # ledger 19 + client 24 + route 19 + scan 14
 - 建议只用底仓的 1/3 做 T，底仓不动；做 T 只降成本，不改方向判断。
 - 收盘价跌破止损（成本 × 0.93）就按纪律清仓，不做 T。
 - 明确写出「突破高抛价不回头只是少赚，不会伤本金」，避免把做 T 变成追涨。
+
+## 复盘闭环（0.22.0）
+
+评分好不好，不能只看当天排出来像不像样——要看它说过「可以建仓」的那些票后来涨了没有。
+
+- 每次 `stock_scan` 跑完，把 **tier = open** 的候选追加到 `~/.dsh/stock-tracker/scan-history.jsonl`（一行一条：日期、代码、名称、评分、建议试仓价、止损价、行业）。写入失败只记 `warnings`，不影响扫描。
+- `stock_review`（和页面同一个方法）读这份记录，用日线回看 `horizon` 个交易日的收盘价，算出每条的前向收益 `forward_pct`，再汇总命中率、平均收益、平均盈利/亏损、盈亏比、最好/最差。
+- 样本还不足 horizon 天的记录标 `note`，不给假数字；没有记录时 `count` 为 0、`win_rate` 为 `null`，而不是 0%。
+- 只记建仓档是刻意的：观察档、弱观察档本来就不主张买，把它们算进胜率等于替模型刷分。
+
+## 产业链对标（0.22.0）
+
+外盘维度过去拿「纳指、标普、恒生、日经」的平均涨跌代表所有个股，这和银行股没什么关系。
+
+- `lib/sector-map.js` 把行业映射到能对得上的外盘标的：半导体 → 英伟达 / 超威 / 美光 / 阿斯麦 / 德州仪器；通信设备 → Lumentum / 英伟达；元件（PCB、覆铜板）→ 德州仪器 / Lumentum。
+- 有映射时，外盘分改用对标标的的平均涨跌（同一把 2/1/0 尺子），并在候选的 `global_source` 里写「产业链：半导体」；没有映射就明确回落「大盘均值」，不假装是产业链分。
+- 接口失败只记 `warnings` 并回落到大盘均值——不会因为一个可选接口挂掉就把所有票判成 0 分。
