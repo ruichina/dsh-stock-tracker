@@ -1,3 +1,4 @@
+process.env.DSH_STOCK_TRACKER_CACHE_TTL = '0'
 import assert from 'node:assert/strict';
 import { decideAction, analyzeStock, buildTPlan, ACTIONS } from '../lib/analyze.js';
 import { stopPrice } from '../lib/ledger.js';

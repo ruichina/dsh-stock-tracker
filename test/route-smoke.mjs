@@ -1,3 +1,4 @@
+process.env.DSH_STOCK_TRACKER_CACHE_TTL = '0'
 /**
  * Host-half smoke test for the settings-page route.
  *

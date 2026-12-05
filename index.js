@@ -645,6 +645,7 @@ export function apply(ctx, config) {
             limit,
             holdings: snapshot.positions,
             excludeHeld: args?.exclude_held === true,
+            cacheTtlMs: settings.cacheTtlMs,
           })
         } catch (error) {
           return failure(ctx, error)
@@ -899,6 +900,7 @@ export function apply(ctx, config) {
             settings,
             holdings: snapshot.positions,
             excludeHeld: body?.exclude_held === true,
+            cacheTtlMs: settings.cacheTtlMs,
           })
           return jsonResponse({
             ok: true,
