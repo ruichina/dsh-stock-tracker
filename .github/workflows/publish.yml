@@ -1,0 +1,30 @@
+name: publish
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+
+      # Trusted publishing needs a recent npm (OIDC support landed in npm 11.5).
+      - run: npm install -g npm@latest
+
+      - run: npm --version && node --version
+
+      - name: Publish
+        run: npm publish --access public --provenance
