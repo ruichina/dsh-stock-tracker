@@ -217,7 +217,7 @@ npm pack --pack-destination "C:/Users/wangzr/.dsh/local-bundles"
 
 ```
 plugin_manager install_bundle registry="https://registry.npmjs.org" \
-  target="C:/Users/wangzr/.dsh/local-bundles/dsh-stock-tracker-0.17.0.tgz"
+  target="C:/Users/wangzr/.dsh/local-bundles/dsh-stock-tracker-0.17.1.tgz"
 ```
 
 也可以直接从 npm 装同一个包：
@@ -290,7 +290,19 @@ npm test   # ledger 19 + client 24 + route 19 + scan 14
 
 冷启动慢在「逐股明细」：每只股票 5 个接口，腾讯 WAF 回 501 时还会重试一次再回退新浪。实测冷 2.8s（腾讯被冷却时）/ 15.9s（多次超时），温 0.18s。
 
-**缓存**
+**缓存（内存 + 磁盘两层）**
+
+逐股明细按代码缓存，默认 10 分钟（设置项 `cacheTtlMs`，0 = 关闭缓存，最大 1 小时）：
+
+- 价格不缓存 —— 候选的现价每次扫描都来自新浪榜单，所以「刷新」看到的价位与涨跌幅永远是新的
+- 日线 / 资金流 / 公告 / 财报 / 快照缓存 —— 这些 10 分钟内几乎不变，重扫直接复用
+- 成功的块同时写入 `~/.dsh/stock-tracker/cache/<key>.json`，**重启应用后第一次扫描也能秒开**（实测：进程内 0.18s，重启后首个扫描 1.7s，全冷 16.9s）
+- 读取顺序 内存 → 磁盘 → 网络；过期文件既不会被当作命中，也会在写入 20 次后自动清理一次
+- 并发请求共享同一次 in-flight 拉取；失败的请求不缓存也不落盘，下次扫描会重试
+- 腾讯日线被 WAF 拒绝后会进入 10 分钟冷却，期间直接走新浪，不再每只票都撞一次 501
+- 缓存目录跟随台账位置（`DSH_STOCK_TRACKER_LEDGER` 的同级 `cache/`），测试因此不会污染真实缓存
+
+
 
 逐股明细按代码缓存，默认 10 分钟（设置项 `cacheTtlMs`，0 = 关闭缓存，最大 1 小时）：
 
