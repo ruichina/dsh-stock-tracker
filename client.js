@@ -714,7 +714,10 @@ window.__ModuleLoader__.load({
           h('td', { key: 'add', style: { ...cell(), color: palette.secondary } }, currency(levels.add1)),
           h('td', { key: 'reduce', style: { ...cell(), color: palette.secondary } }, currency(levels.reduce)),
           h('td', { key: 'stop', style: { ...cell(), color: palette.warn } }, currency(levels.stop)),
-          h('td', { key: 'advice', style: cell() }, h(AdviceBadge, { t, action: row.action })),
+          h('td', { key: 'advice', style: cell() }, h('div', { style: { display: 'flex', flexDirection: 'column', gap: 3 } },
+            h(AdviceBadge, { t, action: row.action }),
+            row.trigger ? h('div', { style: { fontSize: 11, lineHeight: 1.45, color: palette.secondary } }, row.trigger) : null,
+          )),
           h('td', {
             key: 'status',
             style: { ...cell('left'), color: held ? toneOf(row.held_pnl_pct) : palette.secondary },

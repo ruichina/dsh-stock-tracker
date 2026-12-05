@@ -28,6 +28,8 @@ const {
   scorePerformance,
   scoreGlobal,
   scan,
+  tierFor,
+  DIMENSION_WEIGHTS,
 } = await import('../lib/scan.js')
 const { resolveSettings, publicSettings } = await import('../lib/settings.js')
 
@@ -187,8 +189,13 @@ check('each candidate carries five 0-2 dimension scores and a 0-10 total', () =>
     for (const part of parts) {
       assert.ok(part >= 0 && part <= 2, `dimension ${part}`)
     }
-    assert.ok(Number.isInteger(candidate.score_total), `total ${candidate.score_total}`)
+    // Weighted sum (one decimal), then vetoes; never outside 0–10.
+    assert.equal(candidate.score_total, Math.round(candidate.score_total * 10) / 10, `total ${candidate.score_total}`)
     assert.ok(candidate.score_total >= 0 && candidate.score_total <= 10, `total ${candidate.score_total}`)
+    assert.equal(typeof candidate.weighted_score, 'number')
+    assert.ok(Array.isArray(candidate.penalties))
+    assert.ok(candidate.tier === 'open' || candidate.tier === 'wait' || candidate.tier === 'weak',
+      `a listed candidate is never below the floor: ${candidate.tier}`)
     assert.equal(typeof candidate.composite_z, 'number')
     assert.ok(Array.isArray(candidate.events))
     for (const key of ['capital', 'trend', 'catalyst', 'performance', 'global']) {
@@ -217,7 +224,7 @@ check('each candidate explains its opportunity and its risk', () => {
 })
 
 check('every candidate carries the same verdict table the page paints', () => {
-  const allowed = ['open', 'add', 'hold', 'watch', 'reduce', 'close']
+  const allowed = ['open', 'add', 'hold', 'watch', 'wait', 'weak', 'reduce', 'close']
   for (const candidate of result.candidates) {
     assert.ok(allowed.includes(candidate.action), `unknown action ${candidate.action}`)
     assert.equal(typeof candidate.action_label, 'string')
@@ -226,6 +233,22 @@ check('every candidate carries the same verdict table the page paints', () => {
     assert.equal(typeof candidate.action_confidence, 'number')
     assert.equal(typeof candidate.action_reason, 'string')
   }
+})
+
+check('the tier table follows the published thresholds', () => {
+  const levels = { trial: 98, add2: 93, stop: 94 }
+  const open = tierFor({ total: 8.2, scores: { capital: 1.5, global: 1 }, levels })
+  assert.equal(open.action, 'open')
+  assert.match(open.trigger, /试仓/)
+  // 8+ but capital below 1 or a weak tape must not become a buy.
+  assert.equal(tierFor({ total: 8.5, scores: { capital: 0.5, global: 1 }, levels }).action, 'wait')
+  assert.equal(tierFor({ total: 8.5, scores: { capital: 1.5, global: 0 }, levels }).action, 'wait')
+  assert.equal(tierFor({ total: 7.1, scores: { capital: 1, global: 1 }, levels }).action, 'wait')
+  assert.equal(tierFor({ total: 5.4, scores: { capital: 1, global: 1 }, levels }).action, 'weak')
+  assert.equal(tierFor({ total: 4.9, scores: { capital: 1, global: 1 }, levels }).action, 'drop')
+  // The weights add up to exactly 1 before the ×5.
+  const sum = Object.values(DIMENSION_WEIGHTS).reduce((acc, value) => acc + value, 0)
+  assert.ok(Math.abs(sum - 1) < 1e-9, `weights sum ${sum}`)
 })
 
 check('factor weights are reported and default to equal', () => {
@@ -268,6 +291,18 @@ check('excludeHeld drops codes already held and counts them', () => {
   assert.equal(heldOnly.exclude_held, true)
   assert.equal(heldOnly.counts.held_hidden, 1)
   assert.equal(heldOnly.candidates.some((row) => row.code === '600519'), false)
+})
+
+check('levels carry anchors, ATR and a sizing hint', () => {
+  const row = result.candidates[0]
+  for (const key of ['trial', 'add1', 'add2', 'reduce', 'stop']) {
+    assert.equal(typeof row.level_anchors[key], 'string')
+    assert.ok(row.level_anchors[key].length > 3)
+  }
+  assert.ok(row.atr_pct === null || typeof row.atr_pct === 'number')
+  assert.equal(typeof row.sizing.note, 'string')
+  assert.equal(typeof row.distance_note, 'string')
+  assert.ok(['ok', 'too_close', 'too_far', 'unknown'].includes(row.distance_code))
 })
 
 console.log(`\nscan smoke: ${checks} checks, ${failed} failed`)

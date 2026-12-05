@@ -195,7 +195,11 @@ check('analyzeStock fuses quote, enrichment and rules into one verdict', async (
   assert.ok(analysis.verdict.reasons.length > 0);
   assert.ok(analysis.verdict.risks.length > 0);
   assert.ok(analysis.reasons.trend.length > 0);
-  assert.equal(analysis.position.stop, stopPrice({ price: 90 }));
+  // A position up 11% must be on the trailing rule, not the raw hard stop.
+  assert.equal(analysis.stop_plan.hard, stopPrice({ price: 90 }));
+  assert.ok(analysis.position.stop >= analysis.stop_plan.hard);
+  assert.equal(analysis.position.stop, analysis.stop_plan.effective);
+  assert.match(analysis.stop_plan.rule, /止损上移/);
   assert.ok(analysis.levels.add1 < analysis.price);
   assert.ok(analysis.levels.reduce > analysis.price);
   assert.deepEqual(analysis.warnings, []);
