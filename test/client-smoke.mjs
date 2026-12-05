@@ -97,6 +97,9 @@ const t = (key, vars) => {
     colStop: '止损',
     colStatus: '状态',
     colAdvice: '建议',
+    pagePrev: '上一页',
+    pageNext: '下一页',
+    pageInfo: '第 {page}/{total} 页 · 共 {rows} 只',
     adviceOpen: '建议建仓',
     adviceAdd: '建议加仓',
     adviceHold: '持有观察',
@@ -731,4 +734,57 @@ findAll(tree, (node) => node.type === 'button' && textOf(node) === '刷新')[0].
 text = await settle()
 assert.match(text, /还没有持仓/)
 
-console.log('client smoke: 66 checks failed 0 — ok')
+/* ------------------------------------------------------------ pagination */
+
+const manyCandidates = Array.from({ length: 12 }, (_, index) => ({
+  code: `60${String(index + 1).padStart(4, '0')}`,
+  name: `样本${index + 1}`,
+  score: 8 - (index % 3),
+  dims: { capital: 1, trend: 1, catalyst: 1, performance: 1, global: 1 },
+  price: 10 + index,
+  change_pct: 0,
+  levels: { trial: 9.9, add1: 9.7, add2: 9.4, reduce: 11, stop: 9.5 },
+  reasons: { capital: 'x', trend: 'x', catalyst: 'x', performance: 'x', global: 'x' },
+  detail: { opportunity: ['机会'], risk: ['风险'] },
+  held: false,
+  held_cost: 0,
+  held_pnl_pct: 0,
+  action: 'watch',
+  action_label: '观察',
+  action_tone: 'secondary',
+  action_confidence: 0.5,
+  action_reason: '观察',
+}))
+responses.set('scan', {
+  unconfigured: false,
+  scanned_at: '2026-12-05T12:00:00.000Z',
+  candidates: manyCandidates,
+  filtered: { chuangye: 0, kechuang: 0 },
+  counts: { held_hidden: 0 },
+})
+const recommendTab = findAll(tree, (node) => node.type === 'button' && textOf(node) === '推荐')[0]
+recommendTab.props.onClick()
+text = await settle()
+runEffects()
+text = await settle()
+findAll(tree, (node) => node.type === 'button' && textOf(node) === '刷新')[0].props.onClick()
+text = await settle()
+runEffects()
+text = await settle()
+
+assert.match(text, /共 12 只/, 'the pager reports the full result count')
+assert.match(text, /第 1\/2 页/, 'first page of two')
+const dataRows = () => findAll(tree, (node) => node.type === 'tr'
+  && typeof node.props?.onClick === 'function'
+  && /^60\d{4}$/.test((textOf(node).match(/^60\d{4}/) ?? [''])[0]))
+assert.equal(dataRows().length, 10, 'page one renders exactly the page size')
+findAll(tree, (node) => node.type === 'button' && textOf(node) === '下一页')[0].props.onClick()
+text = await settle()
+assert.match(text, /第 2\/2 页/, 'second page reached')
+assert.equal(dataRows().length, 2, 'page two holds the remainder')
+assert.match(text, /样本12/, 'the last candidate is on the second page')
+findAll(tree, (node) => node.type === 'button' && textOf(node) === '上一页')[0].props.onClick()
+text = await settle()
+assert.match(text, /第 1\/2 页/, 'paging back works')
+
+console.log('client smoke: 71 checks failed 0 — ok')

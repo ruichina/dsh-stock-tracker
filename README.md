@@ -217,7 +217,7 @@ npm pack --pack-destination "C:/Users/wangzr/.dsh/local-bundles"
 
 ```
 plugin_manager install_bundle registry="https://registry.npmjs.org" \
-  target="C:/Users/wangzr/.dsh/local-bundles/dsh-stock-tracker-0.16.0.tgz"
+  target="C:/Users/wangzr/.dsh/local-bundles/dsh-stock-tracker-0.16.1.tgz"
 ```
 
 也可以直接从 npm 装同一个包：
@@ -267,6 +267,10 @@ profile 里。
 ```bash
 npm test   # ledger 19 + client 24 + route 19 + scan 14
 ```
+
+## 推荐页分页
+
+推荐表按每页 10 行分页（表脚「上一页／第 X/Y 页 · 共 N 只／下一页」）；重新扫描或切换「只看未持仓」会回到第 1 页，因为排序变了，旧页码没有意义。
 
 ## 建议标识
 

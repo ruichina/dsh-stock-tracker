@@ -85,6 +85,9 @@ window.__ModuleLoader__.load({
       colStop: '止损',
       colStatus: '状态',
       colAdvice: '建议',
+      pagePrev: '上一页',
+      pageNext: '下一页',
+      pageInfo: '第 {page}/{total} 页 · 共 {rows} 只',
       adviceOpen: '建议建仓',
       adviceAdd: '建议加仓',
       adviceHold: '持有观察',
@@ -226,6 +229,9 @@ window.__ModuleLoader__.load({
       colStop: 'Stop',
       colStatus: 'Status',
       colAdvice: 'Advice',
+      pagePrev: 'Prev',
+      pageNext: 'Next',
+      pageInfo: 'Page {page}/{total} · {rows} rows',
       adviceOpen: 'Open',
       adviceAdd: 'Add',
       adviceHold: 'Hold',
@@ -627,10 +633,22 @@ window.__ModuleLoader__.load({
 
     /* ------------------------------------------------------------- sections */
 
+    /** Identity of one scan result: a fresh scan must not keep the old page. */
+    function dataStamp(data) {
+      if (data === null || data === undefined) return ''
+      return String(data.scanned_at ?? data.count ?? '')
+    }
+
+    /** Rows per page on the recommend tab. */
+    const RECOMMEND_PAGE_SIZE = 10
+
     function RecommendTable(props) {
-      const { t, data, picked, onPick, onAdd, excludeHeld, onToggleHeld } = props
+      const { t, data, picked, onPick, onAdd, excludeHeld, onToggleHeld, page, onPage } = props
       const unconfigured = data?.unconfigured === true
-      const rows = Array.isArray(data?.candidates) ? data.candidates : []
+      const allRows = Array.isArray(data?.candidates) ? data.candidates : []
+      const pageCount = Math.max(1, Math.ceil(allRows.length / RECOMMEND_PAGE_SIZE))
+      const currentPage = Math.min(Math.max(1, Number(page) || 1), pageCount)
+      const rows = allRows.slice((currentPage - 1) * RECOMMEND_PAGE_SIZE, currentPage * RECOMMEND_PAGE_SIZE)
       const filtered = data?.filtered ?? { chuangye: 0, kechuang: 0 }
 
       const header = h('tr', { key: 'head' }, [
@@ -737,6 +755,37 @@ window.__ModuleLoader__.load({
           color: palette.secondary,
         },
       }, [
+        allRows.length > RECOMMEND_PAGE_SIZE
+          ? h('div', {
+            key: 'pager',
+            style: { display: 'flex', alignItems: 'center', gap: 6 },
+          }, [
+            h('button', {
+              key: 'prev',
+              type: 'button',
+              disabled: currentPage <= 1,
+              onClick: () => onPage?.(currentPage - 1),
+              style: { ...buttonStyle('ghost'), padding: '3px 8px', fontSize: 12, opacity: currentPage <= 1 ? 0.45 : 1 },
+            }, t('pagePrev')),
+            h('span', { key: 'info', style: { fontSize: 12, color: palette.label } }, t('pageInfo', {
+              page: currentPage,
+              total: pageCount,
+              rows: allRows.length,
+            })),
+            h('button', {
+              key: 'next',
+              type: 'button',
+              disabled: currentPage >= pageCount,
+              onClick: () => onPage?.(currentPage + 1),
+              style: {
+                ...buttonStyle('ghost'),
+                padding: '3px 8px',
+                fontSize: 12,
+                opacity: currentPage >= pageCount ? 0.45 : 1,
+              },
+            }, t('pageNext')),
+          ])
+          : null,
         h('span', { key: 'text' }, t('filtered', {
           a: filtered.chuangye ?? 0,
           b: filtered.kechuang ?? 0,
@@ -1509,6 +1558,7 @@ window.__ModuleLoader__.load({
       const [analysis, setAnalysis] = React.useState({ status: 'idle' })
       const [verdicts, setVerdicts] = React.useState({})
       const [excludeHeld, setExcludeHeld] = React.useState(false)
+      const [page, setPage] = React.useState(1)
       const [month, setMonth] = React.useState('')
       const scan = useResource(loadScan)
       const positions = useResource(loadPositions)
@@ -1523,8 +1573,16 @@ window.__ModuleLoader__.load({
 
       const toggleHeld = (value) => {
         setExcludeHeld(value)
+        setPage(1)
         scan.reload(value)
       }
+
+      // A new scan re-ranks everything: staying on page 3 of the old ranking
+      // would show a list that no longer means anything.
+      const scanStamp = dataStamp(scan.data)
+      React.useEffect(() => {
+        setPage(1)
+      }, [scanStamp])
 
       const changeMonth = (value) => {
         setMonth(value)
@@ -1693,6 +1751,8 @@ window.__ModuleLoader__.load({
               onAdd: (row) => setAdding(row),
               excludeHeld,
               onToggleHeld: toggleHeld,
+              page,
+              onPage: setPage,
             }),
             h(AnalysisPanel, {
               key: 'analysis',
