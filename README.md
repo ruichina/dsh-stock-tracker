@@ -269,7 +269,16 @@ token 在内存里是**不可枚举**属性，`JSON.stringify` 带不出去；�
 （profile 有 lockfile 供应链校验，手改容易被拦）。
 
 **正式安装：装成 profile 里的独立副本**（不依赖本工作区，工作区删了也照跑）。
-先打包到 profile 之外的目录，再用 tarball 安装：
+包已经发布到 npm，直接按版本装：
+
+```
+plugin_manager install_bundle registry="https://registry.npmjs.org" target="dsh-stock-tracker@0.24.0"
+```
+
+装好后 profile 的依赖是 `dsh-stock-tracker@0.24.0`，`node_modules/dsh-stock-tracker`
+是真实目录（不是软链）。不带版本装的就是 `latest`。
+
+改本地代码、还没发布时，也可以先打包再用 tarball 装：
 
 ```bash
 npm pack --pack-destination "C:/Users/wangzr/.dsh/local-bundles"
@@ -277,17 +286,24 @@ npm pack --pack-destination "C:/Users/wangzr/.dsh/local-bundles"
 
 ```
 plugin_manager install_bundle registry="https://registry.npmjs.org" \
-  target="C:/Users/wangzr/.dsh/local-bundles/dsh-stock-tracker-0.22.0.tgz"
+  target="C:/Users/wangzr/.dsh/local-bundles/dsh-stock-tracker-0.24.0.tgz"
 ```
 
-也可以直接从 npm 装同一个包：
+## 发布（维护者）
 
-```
-plugin_manager install_bundle registry="https://registry.npmjs.org" target="dsh-stock-tracker"
+```bash
+npm test --silent
+npm publish --ignore-scripts --registry=https://registry.npmjs.org --access public
+git tag -a v0.24.0 -m "dsh-stock-tracker 0.24.0" && git push origin v0.24.0
 ```
 
-装好后 profile 的依赖是 `file:.../dsh-stock-tracker-0.5.1.tgz`，`node_modules/dsh-stock-tracker`
-是真实目录（不是软链）。
+两个坑记一下：
+
+- 仓库里的 `.github/workflows/publish.yml` 走 **trusted publishing**（OIDC）。要让 tag 推送自动
+  发版，得先在 npm 包设置里登记 Trusted Publisher（GitHub Actions → `ruichina` /
+  `dsh-stock-tracker` / `publish.yml`）；没登记时它会在 Publish 步骤失败，不影响本地 `npm publish`。
+- 账号只开了安全密钥、没有 TOTP 时，CLI 发布会要求一次性密码。用一个勾了「Bypass two-factor
+  authentication」的 Granular Access Token（限定本包）写进 `~/.npmrc` 就能免 OTP。
 
 **改了代码怎么更新**：先抬 `package.json` 的 `version`（同版本会 `already-installed`），重新
 `npm pack`，必要时 `plugin_manager remove_bundle target=dsh-stock-tracker` 再装新的 tgz。
