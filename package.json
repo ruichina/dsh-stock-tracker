@@ -1,6 +1,6 @@
 {
   "name": "dsh-stock-tracker",
-  "version": "0.19.1",
+  "version": "0.20.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/ruichina/dsh-stock-tracker.git"
@@ -29,7 +29,8 @@
     "locale/*.json",
     "icon.svg",
     "README.md",
-    "lib/levels.js"
+    "lib/levels.js",
+    "lib/signals.js"
   ],
   "keywords": [
     "dsh",
@@ -54,7 +55,7 @@
     }
   },
   "scripts": {
-    "test": "node test/smoke.mjs && node test/levels-smoke.mjs && node test/factors-smoke.mjs && node test/cache-smoke.mjs && node test/scan-smoke.mjs && node test/analyze-smoke.mjs && node test/route-smoke.mjs && node test/client-smoke.mjs",
+    "test": "node test/smoke.mjs && node test/levels-smoke.mjs && node test/signals-smoke.mjs && node test/factors-smoke.mjs && node test/cache-smoke.mjs && node test/scan-smoke.mjs && node test/analyze-smoke.mjs && node test/route-smoke.mjs && node test/client-smoke.mjs",
     "prepublishOnly": "npm test"
   },
   "dsh": {
