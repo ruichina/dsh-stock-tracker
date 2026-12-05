@@ -140,7 +140,25 @@ tab 是**同一页面内的状态切换**，没有额外 slot。窗口多宽表�
 返回里还有 `counts`（含 `excluded_boards: { growth, star }`，用来核对过滤确实发生）、
 `global`（外盘快照）、`warnings`、`scoring`（评分口径）与 `disclaimer`。
 
-### 数据源与容错
+### 选股模型：横截面因子（0.15.0 起）
+
+一档的「五维主观打分」已经换成可检验的多因子流程，权重不再拍脑袋：
+
+1. **因子库**（16 个，全部在 `lib/factors.js`）
+   - 趋势：20/60 日涨幅、均线多头排列、距 52 周高点
+   - 估值：PE 倒数、PB 倒数
+   - 质量：ROE、毛利率、每股经营现金流/每股收益
+   - 成长：营收同比、净利同比
+   - 资金：5 日主力净流入占成交额、换手率、20 日成交额（对数）
+   - 波动：ATR(14)、5 日平均振幅（越低越好）
+2. **处理链**：MAD 去极值（median ± 3×1.4826×MAD）→ **行业中性 + 市值中性**（先按行业去均值，再对 log 市值回归取残差）→ Z-score → 方向统一 → 加权合成 → 百分位
+3. **评分**：`score_total` 仍是 0–10，但含义变成「因子复合分的横截面百分位 × 10」，其中 80% 来自因子、10% 来自事件、10% 来自外盘；候选还带 `composite_z`、`evidence`（每个维度的原始因子值与文字）、`events`（近 14 天公告的正/负面事件）
+4. **权重校准**：`stock_calibrate`（或页面同一个方法）抽样 20–80 只主板股票拉日线，按前向 5 日收益逐窗口算每个因子的 Rank IC，按 ICIR 归一化成权重，写到台账同目录的 `factors.json`。只有日线类因子可校准，基本面因子取价格类权重的平均值。**超过 30 天自动回落等权**，报告里 `factor_weights.source` 会写 `calibrated`、`equal` 或 `stale`。
+5. **事件驱动**：公告关键词扩到预增/业绩预告/中标/订单/回购/增持/股权激励/调研/扩产/涨价，负面词（减持/解禁/立案/处罚/预亏…）会压低催化分并进 `detail.risk`。
+
+不做的事：不碰机器学习（样本量与标签噪声决定个人做必输），暂不做分层回测页；这两条写在 README 里，避免以后误以为「没做就是漏了」。
+
+## 数据源与容错
 
 行情分散在三个免费公开渠道上：**腾讯 `qt.gtimg.cn` / `web.ifzq.gtimg.cn` 首选，新浪 `hq.sinajs.cn` / `money.finance.sina.com.cn` 备选，东方财富做兜底**。每条腿都有备源，备源生效时会往 `warnings` 写一条「改用 XX 数据源」，不会假装数据是首选给的。
 
@@ -199,7 +217,7 @@ npm pack --pack-destination "C:/Users/wangzr/.dsh/local-bundles"
 
 ```
 plugin_manager install_bundle registry="https://registry.npmjs.org" \
-  target="C:/Users/wangzr/.dsh/local-bundles/dsh-stock-tracker-0.14.1.tgz"
+  target="C:/Users/wangzr/.dsh/local-bundles/dsh-stock-tracker-0.15.4.tgz"
 ```
 
 也可以直接从 npm 装同一个包：

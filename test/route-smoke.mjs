@@ -85,12 +85,12 @@ const ctx = {
 
 apply(ctx)
 
-assert.equal(tools.length, 7, 'seven tools register')
+assert.equal(tools.length, 8, 'eight tools register')
 assert.deepEqual(
   tools.map((tool) => tool.name).sort(),
-  ['ledger_view', 'stock_close', 'stock_edit', 'stock_open', 'stock_reduce', 'stock_refresh', 'stock_scan'],
+  ['ledger_view', 'stock_calibrate', 'stock_close', 'stock_edit', 'stock_open', 'stock_reduce', 'stock_refresh', 'stock_scan'],
 )
-assert.equal(routes.length, 10, 'every page route registers')
+assert.equal(routes.length, 11, 'every page route registers')
 const route = routes.find((item) => item.path === '/api/dsh-stock-tracker/ledger')
 assert.ok(route, 'ledger route is registered')
 assert.equal(route.path, '/api/dsh-stock-tracker/ledger')
@@ -133,6 +133,7 @@ const closeRoute = routes.find((item) => item.path === '/api/dsh-stock-tracker/c
 const historyRoute = routes.find((item) => item.path === '/api/dsh-stock-tracker/history')
 const scanRoute = routes.find((item) => item.path === '/api/dsh-stock-tracker/scan')
 assert.ok(closeRoute && historyRoute && scanRoute, 'close/history/scan routes register')
+assert.ok(routes.find((item) => item.path === '/api/dsh-stock-tracker/calibrate'), 'calibrate route registers')
 
 const crossSite = (url) => new Request(url, {
   method: 'POST',
@@ -292,6 +293,18 @@ for (const key of [
   'counts', 'global', 'candidates', 'filtered', 'warnings', 'scoring', 'disclaimer', 'error',
 ]) {
   assert.ok(scanProperties.includes(key), `stock_scan output schema declares "${key}"`)
+}
+
+// The same guard for stock_calibrate: its payload carries everything
+// saveCalibration() persists, including the file format version.
+const calibrateTool = tools.find((item) => item.name === 'stock_calibrate')
+assert.ok(calibrateTool, 'stock_calibrate tool registers')
+const calibrateProperties = Object.keys(calibrateTool.output.schema.properties)
+for (const key of [
+  'ok', 'version', 'computed_at', 'horizon', 'windows', 'sample', 'universe', 'sampled',
+  'usable', 'factors', 'weights', 'failures', 'factors_path', 'error',
+]) {
+  assert.ok(calibrateProperties.includes(key), `stock_calibrate output schema declares "${key}"`)
 }
 
 await rm(dir, { recursive: true, force: true })

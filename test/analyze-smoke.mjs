@@ -156,6 +156,12 @@ function fakeFetch(url) {
     }
     return Promise.resolve(json({ data: { klines } }));
   }
+  if (text.includes('push2.eastmoney.com/api/qt/stock/get')) {
+    // Industry/market-cap snapshot feeds the cross-sectional neutralisation.
+    return Promise.resolve(json({
+      data: { f43: 9000, f57: '600519', f58: '贵州茅台', f59: 2, f116: 1.9e12, f127: '白酒Ⅱ', f162: 2100, f167: 780, f168: 35 },
+    }));
+  }
   if (text.includes('np-anotice')) {
     return Promise.resolve(json({ data: { list: [{ title: '公司发布业绩预告', notice_date: new Date().toISOString().slice(0, 10) + ' 00:00:00', columns: [] }] } }));
   }

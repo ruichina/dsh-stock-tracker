@@ -12,6 +12,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'dsh-scan-test-'))
+// Keep the ledger (and the calibrated weights stored beside it) inside the temp
+// home, otherwise a real factors.json on this machine changes the weights under us.
+process.env.DSH_STOCK_TRACKER_LEDGER = join(process.env.DSH_HOME, 'stock-tracker', 'ledger.json')
 
 const { installSchemasteryHook } = await import('./support/schemastery-hook.mjs')
 installSchemasteryHook()
@@ -176,16 +179,22 @@ check('counts prove the exclusion happened server-side', () => {
   assert.equal(result.market, 'main_board')
 })
 
-check('each candidate carries five 0-2 scores that sum to score_total', () => {
+check('each candidate carries five 0-2 dimension scores and a 0-10 total', () => {
   for (const candidate of result.candidates) {
     const parts = Object.values(candidate.scores)
     assert.equal(parts.length, 5)
     for (const part of parts) {
-      assert.ok(part >= 0 && part <= 2, `score ${part}`)
+      assert.ok(part >= 0 && part <= 2, `dimension ${part}`)
     }
-    assert.equal(parts.reduce((sum, part) => sum + part, 0), candidate.score_total)
+    assert.ok(Number.isInteger(candidate.score_total), `total ${candidate.score_total}`)
+    assert.ok(candidate.score_total >= 0 && candidate.score_total <= 10, `total ${candidate.score_total}`)
+    assert.equal(typeof candidate.composite_z, 'number')
+    assert.ok(Array.isArray(candidate.events))
     for (const key of ['capital', 'trend', 'catalyst', 'performance', 'global']) {
       assert.equal(typeof candidate.reasons[key], 'string')
+    }
+    for (const key of ['capital', 'trend', 'performance', 'volatility']) {
+      assert.equal(typeof candidate.evidence[key], 'string')
     }
   }
   const scores = result.candidates.map((candidate) => candidate.score_total)
@@ -204,6 +213,13 @@ check('each candidate explains its opportunity and its risk', () => {
     assert.ok(candidate.detail.opportunity.length <= 5)
     assert.ok(candidate.detail.risk.length <= 4)
   }
+})
+
+check('factor weights are reported and default to equal', () => {
+  assert.equal(result.factor_weights.source, 'equal')
+  assert.equal(result.factor_weights.computed_at, null)
+  assert.equal(typeof result.factor_weights.weights.ret20, 'number')
+  assert.match(result.scoring.method, /中性化/)
 })
 
 check('stub run leaks no credential and reports eastmoney needs none', () => {

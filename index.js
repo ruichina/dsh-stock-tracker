@@ -42,7 +42,8 @@ import {
   resolveSettings,
   saveSettings,
 } from './lib/settings.js'
-import { scan } from './lib/scan.js'
+import { calibrateFromUniverse, scan } from './lib/scan.js'
+import { factorsPath, saveCalibration } from './lib/factor-store.js'
 import { analyzeStock } from './lib/analyze.js'
 
 export { Config }
@@ -577,10 +578,12 @@ export function apply(ctx, config) {
         '扫描 A 股主板候选并给出服务端评分，只返回主板股票。'
         + 'market 固定为 main_board：实现在内部只保留沪深主板（600/601/603/605、000/001/002/003），'
         + '创业板 300/301 与科创板 688/689 由服务端代码过滤，调用方不需要也不应该自己再筛一遍。'
-        + '打分全部在服务端完成：资金、趋势、催化、业绩、外盘各 0–2 分（合计 0–10），每一项都带理由；'
+        + '打分全部在服务端完成，用的是横截面因子模型：16 个因子先做 MAD 去极值、行业与市值中性化、Z-score，再按权重合成并取横截面百分位得到 0–10 的 score_total（0.8 因子 + 0.1 事件 + 0.1 外盘）；'
+        + 'scores/reasons 是折回来的资金、趋势、催化、业绩、外盘五个 0–2 分维度，每一项都带理由；'
+        + '每条候选还带 composite_z、evidence（各维度原始因子值）、events（近 14 天公告的正负面事件）、'
+        + 'levels（试仓/加仓/减仓/止损价位）、detail.opportunity 与 detail.risk，以及是否命中持仓；'
+        + '因子权重来自 stock_calibrate 的 Rank IC/ICIR 校准（factor_weights.source 标明 calibrated/equal/stale），'
         + '行情凭证只存在本机设置里，不会出现在参数或返回值中。'
-        + '每条候选带 scores/reasons（五维得分与理由）、levels（试仓/加仓/减仓/止损价位）、'
-        + 'detail.opportunity 与 detail.risk（机会与风险的成句说明）以及是否命中持仓，'
         + '返回的 candidates 已按总分降序，扫描时间、数据源、各市场原始覆盖数、外盘快照也一并返回。',
       parameters: {
         market: {
@@ -616,6 +619,7 @@ export function apply(ctx, config) {
             global: { type: 'json' },
             candidates: { type: 'json' },
             filtered: { type: 'json' },
+            factor_weights: { type: 'json' },
             warnings: { type: 'json' },
             scoring: { type: 'json' },
             disclaimer: { type: 'string' },
@@ -642,6 +646,60 @@ export function apply(ctx, config) {
             holdings: snapshot.positions,
             excludeHeld: args?.exclude_held === true,
           })
+        } catch (error) {
+          return failure(ctx, error)
+        }
+      },
+    })))
+
+
+    disposers.push(ctx.tools.register(defineTool({
+      name: 'stock_calibrate',
+      description:
+        '用历史 Rank IC / ICIR 校准因子权重，结果存到本机台账目录的 factors.json，之后的 stock_scan 自动采用。'
+        + '做法：从实时候选池抽样 N 只主板股票，拉各自日线，按 5 日（可调）前向收益逐窗口算每个因子的秩相关系数，'
+        + '再按 ICIR 归一化成权重。只有日线类因子能被校准（涨幅、均线、距高点、成交额、ATR、振幅），'
+        + '基本面因子取价格类权重的平均值。校准超过 30 天后扫描会自动回落等权。',
+      parameters: {
+        sample: { type: 'integer', description: '可选：抽样只数，20–80，默认 60。越大越稳、越慢。' },
+        horizon: { type: 'integer', description: '可选：前向收益天数，3–20，默认 5。' },
+        windows: { type: 'integer', description: '可选：窗口个数，4–20，默认 10。' },
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            ok: { type: 'boolean', required: true },
+            version: { type: 'integer' },
+            computed_at: { type: 'string' },
+            horizon: { type: 'integer' },
+            windows: { type: 'integer' },
+            sample: { type: 'integer' },
+            universe: { type: 'integer' },
+            sampled: { type: 'integer' },
+            usable: { type: 'integer' },
+            factors: { type: 'json' },
+            weights: { type: 'json' },
+            failures: { type: 'json' },
+            factors_path: { type: 'string' },
+            error: ERROR_PROP,
+          },
+        },
+        render: renderJson,
+      },
+      timeoutMs: 240000,
+      execute: async (args) => {
+        try {
+          const settings = resolveSettings(config)
+          const result = await calibrateFromUniverse({
+            settings,
+            sample: args?.sample,
+            horizon: args?.horizon,
+            windows: args?.windows,
+          })
+          const saved = await saveCalibration(result)
+          return { ok: true, ...saved, factors_path: factorsPath() }
         } catch (error) {
           return failure(ctx, error)
         }
@@ -704,7 +762,7 @@ export function apply(ctx, config) {
     return () => {
       for (const dispose of disposers.splice(0)) dispose?.()
     }
-  }, 'dsh-stock-tracker: stock_open, stock_refresh, ledger_view, stock_close, stock_reduce, stock_edit and stock_scan tools')
+  }, 'dsh-stock-tracker: stock_open, stock_refresh, ledger_view, stock_close, stock_reduce, stock_edit, stock_scan and stock_calibrate tools')
 
   // The settings page is a pure reader: one route, no writes, same numbers as
   // ledger_view. Registered on the authenticated Web channel so it inherits the
@@ -743,6 +801,39 @@ export function apply(ctx, config) {
             ok: false,
             error: {
               code: error?.code ?? 'internal',
+              message: error?.message ?? String(error),
+            },
+          })
+        }
+      },
+    }))
+
+
+    // Rank IC calibration: samples the live universe and rewrites factors.json.
+    // The token, if any, stays on this machine — the response only carries weights.
+    disposers.push(registry.register({
+      path: `${API_PREFIX}/calibrate`,
+      methods: ['POST'],
+      requestBody: 'buffered',
+      fetch: async (request) => {
+        try {
+          if (!sameOrigin(request)) {
+            return jsonResponse({ ok: false, error: { code: 'FORBIDDEN', message: '拒绝跨站写入台账' } }, 403)
+          }
+          const body = await readJsonBody(request)
+          const result = await calibrateFromUniverse({
+            settings: resolveSettings(config),
+            sample: body?.sample,
+            horizon: body?.horizon,
+            windows: body?.windows,
+          })
+          const saved = await saveCalibration(result)
+          return jsonResponse({ ok: true, value: { ...saved, factors_path: factorsPath() } })
+        } catch (error) {
+          return jsonResponse({
+            ok: false,
+            error: {
+              code: error?.code ?? 'CALIBRATE_FAILED',
               message: error?.message ?? String(error),
             },
           })
