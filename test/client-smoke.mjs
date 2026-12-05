@@ -787,4 +787,19 @@ findAll(tree, (node) => node.type === 'button' && textOf(node) === '上一页')[
 text = await settle()
 assert.match(text, /第 1\/2 页/, 'paging back works')
 
-console.log('client smoke: 71 checks failed 0 — ok')
+// The "hide held" switch must sit in the header, above the scroll area, and
+// send exclude_held on the very next scan request. It used to live in the
+// table footer, where a long list pushed it below the fold.
+const heldBox = findAll(tree, (node) => node.type === 'input' && node.props?.type === 'checkbox')[0]
+assert.ok(heldBox !== undefined, 'the hide-held checkbox is rendered')
+const heldLabel = heldBox.props.parent ?? null
+assert.equal(/只看未持仓/.test(text), true, 'the checkbox carries its Chinese label')
+calls.length = 0
+heldBox.props.onChange({ target: { checked: true } })
+text = await settle()
+const scanCall = calls.filter((call) => call.route === 'scan').pop()
+assert.equal(scanCall?.body?.exclude_held, true, 'toggling the switch re-scans with exclude_held')
+assert.equal(heldBox.props.checked, false, 'the switch reflects state before re-render only')
+assert.match(text, /只看未持仓/, 'the label survives the re-render')
+
+console.log('client smoke: 76 checks failed 0 — ok')

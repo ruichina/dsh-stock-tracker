@@ -652,8 +652,37 @@ window.__ModuleLoader__.load({
     /** Rows per page on the recommend tab. */
     const RECOMMEND_PAGE_SIZE = 10
 
+    /**
+     * The "hide held" switch. It lives in the panel header, not the table
+     * footer: the footer scrolls with a long list, so the switch used to
+     * disappear below the fold exactly when the list was long enough to matter.
+     */
+    function heldToggle(t, excludeHeld, onToggleHeld) {
+      return h('label', {
+        key: 'held-toggle',
+        style: {
+          display: 'flex',
+          alignItems: 'center',
+          gap: 5,
+          fontSize: 12,
+          color: excludeHeld === true ? palette.label : palette.secondary,
+          cursor: 'pointer',
+          whiteSpace: 'nowrap',
+        },
+      }, [
+        h('input', {
+          key: 'box',
+          type: 'checkbox',
+          checked: excludeHeld === true,
+          onChange: (event) => onToggleHeld(event?.target?.checked === true),
+          style: { margin: 0, cursor: 'pointer' },
+        }),
+        h('span', { key: 'label' }, t('excludeHeld')),
+      ])
+    }
+
     function RecommendTable(props) {
-      const { t, data, picked, onPick, onAdd, excludeHeld, onToggleHeld, page, onPage } = props
+      const { t, data, picked, onPick, onAdd, page, onPage } = props
       const unconfigured = data?.unconfigured === true
       const allRows = Array.isArray(data?.candidates) ? data.candidates : []
       const pageCount = Math.max(1, Math.ceil(allRows.length / RECOMMEND_PAGE_SIZE))
@@ -820,19 +849,6 @@ window.__ModuleLoader__.load({
         hidden > 0
           ? h('span', { key: 'hidden', style: { color: palette.brand } }, t('heldHidden', { n: hidden }))
           : null,
-        h('label', {
-          key: 'toggle',
-          style: { display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer' },
-        }, [
-          h('input', {
-            key: 'box',
-            type: 'checkbox',
-            checked: excludeHeld === true,
-            onChange: (event) => onToggleHeld(event?.target?.checked === true),
-            style: { margin: 0, cursor: 'pointer' },
-          }),
-          h('span', { key: 'label' }, t('excludeHeld')),
-        ]),
       ])
 
       return h('div', { key: 'recommend' }, [
@@ -1775,8 +1791,6 @@ window.__ModuleLoader__.load({
               picked: selected,
               onPick: pickCandidate,
               onAdd: (row) => setAdding(row),
-              excludeHeld,
-              onToggleHeld: toggleHeld,
               page,
               onPage: setPage,
             }),
@@ -1891,6 +1905,7 @@ window.__ModuleLoader__.load({
               title: t('refresh'),
               style: { ...buttonStyle('ghost'), opacity: busy ? 0.6 : 1 },
             }, busy ? t('refreshing') : t('refresh')),
+            tab === 'recommend' ? heldToggle(t, excludeHeld, toggleHeld) : null,
             h('span', {
               key: 'stamp',
               style: { fontSize: 12, color: palette.secondary, whiteSpace: 'nowrap' },

@@ -1,6 +1,6 @@
 {
   "name": "dsh-stock-tracker",
-  "version": "0.24.1",
+  "version": "0.24.2",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/ruichina/dsh-stock-tracker.git"
