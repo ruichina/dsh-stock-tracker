@@ -94,6 +94,11 @@ window.__ModuleLoader__.load({
       adviceWatch: '观察',
       adviceReduce: '建议减仓',
       adviceClose: '建议清仓',
+      changeNew: '新增',
+      changeUp: '升级',
+      changeDown: '降级',
+      changeSame: '维持',
+      dqDoubt: '存疑',
       held: '持仓中 · 成本 {cost} · {move} {pct}',
       floatWin: '浮盈',
       floatLoss: '浮亏',
@@ -238,6 +243,11 @@ window.__ModuleLoader__.load({
       adviceWatch: 'Watch',
       adviceReduce: 'Trim',
       adviceClose: 'Exit',
+      changeNew: 'New',
+      changeUp: 'Upgraded',
+      changeDown: 'Downgraded',
+      changeSame: 'Held',
+      dqDoubt: 'Suspect',
       held: 'Held · cost {cost} · {move} {pct}',
       floatWin: 'up',
       floatLoss: 'down',
@@ -693,7 +703,14 @@ window.__ModuleLoader__.load({
             : {}
         const heldStyle = adviceRowStyle(row.action, pickedStyle)
         const levels = row.levels ?? {}
-        const statusText = held
+        // 状态之外再标一句「今天相对昨天变了没有」：光看状态分不清是新进的还是老朋友。
+      const changeLabel = (change) => ({
+        new: t('changeNew'), up: t('changeUp'), down: t('changeDown'), same: t('changeSame'),
+      }?.[change] ?? '')
+      const changeTone = (change) => (change === 'up' ? palette.brand
+        : change === 'down' ? palette.down
+          : change === 'new' ? palette.warn : palette.secondary)
+      const statusText = held
           ? t('held', {
             cost: currency(row.held_cost),
             move: row.held_pnl_pct < 0 ? t('floatLoss') : row.held_pnl_pct > 0 ? t('floatWin') : t('flat'),
@@ -721,7 +738,13 @@ window.__ModuleLoader__.load({
           h('td', {
             key: 'status',
             style: { ...cell('left'), color: held ? toneOf(row.held_pnl_pct) : palette.secondary },
-          }, statusText),
+          }, h('div', { style: { display: 'flex', flexDirection: 'column', gap: 2 } },
+            h('span', null, statusText),
+            h('span', { style: { fontSize: 11, lineHeight: 1.4, color: changeTone(row.status_change) } }, [
+              changeLabel(row.status_change),
+              row.data_quality && row.data_quality !== 'ok' ? ` · ${t('dqDoubt')}` : '',
+            ].filter(Boolean).join('')),
+          )),
           h('td', { key: 'addPos', style: { ...cell('right'), width: 56, padding: '5px 6px' } }, h('button', {
             type: 'button',
             title: t('addPosition'),
