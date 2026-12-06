@@ -39,6 +39,7 @@ window.__ModuleLoader__.load({
       tabRecommend: '推荐',
       tabPositions: '我的持仓',
       tabHistory: '历史',
+      tabMarket: '大盘',
       refresh: '刷新',
       refreshing: '刷新中…',
       loading: '正在读取…',
@@ -48,6 +49,23 @@ window.__ModuleLoader__.load({
       scanFailed: '扫描失败',
       positionsFailed: '读取持仓失败',
       historyFailed: '读取历史失败',
+      marketFailed: '读取大盘失败',
+      marketTurnover: '两市成交',
+      marketPosition: '仓位节奏',
+      marketCap: '总仓位上限',
+      marketAddTrigger: '加仓条件',
+      marketCutTrigger: '减仓条件',
+      marketDoubt: '数据存疑',
+      marketWarnings: '数据源告警',
+      marketCore: '核心指数',
+      marketReference: '参考',
+      marketSentiment: '仅作情绪参考',
+      marketIndexNote: '创业板指、科创50 只用于判断情绪，不展开个股推荐。',
+      marketDiscipline: '只给条件判断与应对预案，不做点位预测。',
+      colMa: 'MA5/10/20/60',
+      colAbove: '均线之上',
+      colAlign: '均线排列',
+      colFromHigh: '距 60 日高',
       emptyScan: '暂无候选，点刷新重新扫描。',
       emptyPositions: '还没有持仓。用 stock_open 记一笔，或让它出现在推荐页。',
       emptyHistory: '还没有清仓记录。',
@@ -187,6 +205,7 @@ window.__ModuleLoader__.load({
       tabRecommend: 'Ideas',
       tabPositions: 'Positions',
       tabHistory: 'History',
+      tabMarket: 'Market',
       refresh: 'Refresh',
       refreshing: 'Refreshing…',
       loading: 'Loading…',
@@ -196,6 +215,23 @@ window.__ModuleLoader__.load({
       scanFailed: 'Scan failed',
       positionsFailed: 'Could not load positions',
       historyFailed: 'Could not load history',
+      marketFailed: 'Could not load the market read',
+      marketTurnover: 'Turnover',
+      marketPosition: 'Position plan',
+      marketCap: 'Exposure ceiling',
+      marketAddTrigger: 'Add when',
+      marketCutTrigger: 'Trim when',
+      marketDoubt: 'data unclear',
+      marketWarnings: 'Source warnings',
+      marketCore: 'Core indices',
+      marketReference: 'Reference',
+      marketSentiment: 'Sentiment only',
+      marketIndexNote: 'ChiNext and STAR50 are read for sentiment only; no stock ideas come from them.',
+      marketDiscipline: 'Conditional reads and contingency plans only; no price targets.',
+      colMa: 'MA5/10/20/60',
+      colAbove: 'Above MAs',
+      colAlign: 'Alignment',
+      colFromHigh: 'vs 60d high',
       emptyScan: 'No ideas yet — hit refresh to scan again.',
       emptyPositions: 'No positions yet. Record one with stock_open.',
       emptyHistory: 'No closed trades yet.',
@@ -474,6 +510,7 @@ window.__ModuleLoader__.load({
     const loadScan = (excludeHeld) => request('scan', { exclude_held: excludeHeld === true })
     const loadPositions = () => request('ledger', {})
     const loadHistory = (month) => request('history', month ? { month } : {})
+    const loadMarket = () => request('market', {})
 
     /* ---------------------------------------------------------------- atoms */
 
@@ -1587,6 +1624,137 @@ window.__ModuleLoader__.load({
       ]))
     }
 
+
+    /**
+     * The market read, printed in the order the brief asks for: the verdict
+     * first, then 趋势 / 量能 / 宽度与情绪 / 外盘映射 / 政策与消息面, then the
+     * position plan. Every evidence line comes from the Host; a dimension the
+     * Host could not read says 数据存疑 instead of being filled in here.
+     */
+    function MarketPanel(props) {
+      const { t, data } = props
+      const regime = data?.regime ?? {}
+      const plan = data?.position ?? {}
+      const dims = Array.isArray(data?.dimensions) ? data.dimensions : []
+      const indices = data?.indices ?? {}
+      const warnings = Array.isArray(data?.warnings) ? data.warnings : []
+      const doubt = (value) => (value === 'ok' ? null : h('span', {
+        key: 'doubt',
+        style: { marginLeft: 6, fontSize: 11, color: palette.warn },
+      }, t('marketDoubt')))
+      const maText = (row) => [row.ma5, row.ma10, row.ma20, row.ma60]
+        .map((value) => (Number.isFinite(value) ? value : '—')).join(' / ')
+      const alignColor = (row) => (row.alignment === '多头排列'
+        ? palette.brand
+        : row.alignment === '空头排列' ? palette.down : palette.secondary)
+
+      const indexTable = (rows, title) => (rows.length === 0 ? null : h('div', {
+        key: title,
+        style: { display: 'flex', flexDirection: 'column', gap: 4 },
+      }, [
+        h('div', { key: 'caption', style: { fontSize: 11, color: palette.secondary } }, title),
+        h('table', { key: 'table', style: tableStyle }, [
+          h('thead', { key: 'head' }, h('tr', null, [
+            t('colName'), t('colPrice'), t('colPnlPct'), t('colMa'), t('colAbove'), t('colAlign'), t('colFromHigh'),
+          ].map((label) => h('th', { key: label, style: headCell('left') }, label)))),
+          h('tbody', { key: 'body' }, rows.map((row) => h('tr', { key: row.code }, [
+            h('td', { key: 'name', style: cell('left') }, row.name || row.code),
+            h('td', { key: 'price', style: cell() }, currency(row.price)),
+            h('td', { key: 'chg', style: { ...cell(), color: toneOf(row.change_pct) } }, percent(row.change_pct)),
+            h('td', { key: 'ma', style: { ...cell(), color: palette.secondary } }, maText(row)),
+            h('td', { key: 'above', style: cell() }, `${row.above_count}/4`),
+            h('td', { key: 'align', style: { ...cell('left'), color: alignColor(row) } }, row.alignment),
+            h('td', { key: 'high', style: cell() }, percent(row.stage?.from_high_pct)),
+          ]))),
+        ]),
+      ]))
+
+      const label = String(regime.label ?? '')
+      const regimeColor = label.includes('上攻') || label.includes('偏强')
+        ? palette.brand
+        : label.includes('恐慌') || label.includes('弱势') ? palette.down : palette.warn
+      const components = [
+        { key: 'trend', label: t('dimTrend'), value: regime.components?.trend },
+        { key: 'breadth', label: t('dimBreadth'), value: regime.components?.breadth },
+        { key: 'volume', label: t('dimVolume'), value: regime.components?.volume },
+        { key: 'global', label: t('dimGlobal'), value: regime.components?.global },
+      ]
+
+      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 16, paddingBottom: 12 } }, [
+        h('div', { key: 'verdict', style: { display: 'flex', flexDirection: 'column', gap: 6 } }, [
+          h('div', { key: 'line', style: { display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' } }, [
+            h('span', { key: 'label', style: { fontSize: 20, fontWeight: 700, color: regimeColor } }, regime.label ?? '—'),
+            h('span', { key: 'headline', style: { fontSize: 12, color: palette.secondary } }, data?.headline ?? ''),
+          ]),
+          h('div', { key: 'components', style: { display: 'flex', gap: '18px 28px', flexWrap: 'wrap' } }, components.map((item) => h('div', {
+            key: item.key,
+            style: { display: 'flex', flexDirection: 'column', gap: 2 },
+          }, [
+            h('span', { key: 'label', style: { fontSize: 11, color: palette.secondary } }, item.label),
+            h('span', { key: 'value', style: { fontSize: 13, fontWeight: 600 } },
+              Number.isFinite(item.value) ? String(item.value) : '—'),
+          ]))),
+        ]),
+        h('div', { key: 'dims', style: { display: 'flex', flexDirection: 'column', gap: 12 } }, dims.map((dim, index) => h('div', {
+          key: dim.id,
+          style: {
+            border: `1px solid ${palette.border}`,
+            borderRadius: 8,
+            padding: '10px 12px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 5,
+            background: palette.layer,
+          },
+        }, [
+          h('div', { key: 'head', style: { display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' } }, [
+            h('span', { key: 'n', style: { fontSize: 11, color: palette.secondary } }, `${index + 1}`),
+            h('span', { key: 'title', style: { fontSize: 13, fontWeight: 600 } }, dim.title),
+            h('span', { key: 'label', style: { fontSize: 12, color: palette.label } }, dim.label || '—'),
+            doubt(dim.quality),
+          ]),
+          h('ul', {
+            key: 'evidence',
+            style: { margin: '2px 0 0', padding: '0 0 0 16px', display: 'flex', flexDirection: 'column', gap: 3 },
+          }, (Array.isArray(dim.evidence) ? dim.evidence : []).filter(Boolean).map((line, i) => h('li', {
+            key: `${dim.id}-${i}`,
+            style: { fontSize: 12, lineHeight: 1.55, color: palette.secondary },
+          }, line))),
+        ]))),
+        h('div', { key: 'indices', style: { display: 'flex', flexDirection: 'column', gap: 10 } }, [
+          indexTable(Array.isArray(indices.core) ? indices.core : [], t('marketCore')),
+          indexTable(Array.isArray(indices.reference) ? indices.reference : [], t('marketReference')),
+          indexTable(Array.isArray(indices.sentiment) ? indices.sentiment : [], t('marketSentiment')),
+          h('div', { key: 'note', style: { fontSize: 11, color: palette.secondary } }, t('marketIndexNote')),
+        ]),
+        h('div', {
+          key: 'plan',
+          style: {
+            border: `1px solid ${palette.borderStrong}`,
+            borderRadius: 8,
+            padding: '10px 12px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
+          },
+        }, [
+          h('div', { key: 'title', style: { fontSize: 13, fontWeight: 600 } }, t('marketPosition')),
+          h('div', { key: 'cap', style: { fontSize: 12, color: palette.secondary } },
+            `${t('marketCap')}：${Number.isFinite(plan.cap_pct) ? `${plan.cap_pct}%` : '—'}`),
+          h('div', { key: 'add', style: { fontSize: 12, color: palette.secondary } },
+            `${t('marketAddTrigger')}：${plan.add_trigger ?? '—'}`),
+          h('div', { key: 'cut', style: { fontSize: 12, color: palette.secondary } },
+            `${t('marketCutTrigger')}：${plan.cut_trigger ?? '—'}`),
+        ]),
+        warnings.length > 0 ? h('div', { key: 'warn', style: { display: 'flex', flexDirection: 'column', gap: 3 } }, [
+          h('div', { key: 'title', style: { fontSize: 11, color: palette.warn } }, t('marketWarnings')),
+          ...warnings.map((line, i) => h('div', { key: `w-${i}`, style: { fontSize: 11, color: palette.secondary } }, line)),
+        ]) : null,
+        h('div', { key: 'discipline', style: { fontSize: 11, color: palette.secondary, lineHeight: 1.6 } },
+          data?.discipline ?? t('marketDiscipline')),
+      ])
+    }
+
     /* ----------------------------------------------------------------- page */
 
     function Page(props) {
@@ -1605,13 +1773,17 @@ window.__ModuleLoader__.load({
       const scan = useResource(loadScan)
       const positions = useResource(loadPositions)
       const history = useResource(loadHistory)
+      const market = useResource(loadMarket)
 
-      const current = tab === 'recommend' ? scan : tab === 'positions' ? positions : history
+      const current = tab === 'recommend' ? scan
+        : tab === 'positions' ? positions
+          : tab === 'market' ? market : history
       const refresh = React.useCallback(() => {
         if (tab === 'recommend') scan.reload(excludeHeld)
         else if (tab === 'positions') positions.reload()
+        else if (tab === 'market') market.reload()
         else history.reload(month)
-      }, [tab, excludeHeld, month, scan.reload, positions.reload, history.reload])
+      }, [tab, excludeHeld, month, scan.reload, positions.reload, history.reload, market.reload])
 
       const toggleHeld = (value) => {
         setExcludeHeld(value)
@@ -1757,6 +1929,7 @@ window.__ModuleLoader__.load({
         { id: 'recommend', label: t('tabRecommend') },
         { id: 'positions', label: t('tabPositions') },
         { id: 'history', label: t('tabHistory') },
+        { id: 'market', label: t('tabMarket') },
       ]
 
       const busy = current.status === 'refreshing'
@@ -1764,7 +1937,9 @@ window.__ModuleLoader__.load({
       const content = () => {
         const failedTitle = tab === 'recommend'
           ? t('scanFailed')
-          : tab === 'positions' ? t('positionsFailed') : t('historyFailed')
+          : tab === 'positions'
+            ? t('positionsFailed')
+            : tab === 'market' ? t('marketFailed') : t('historyFailed')
         if (current.status === 'error') {
           return h(Notice, {
             t,
@@ -1806,6 +1981,9 @@ window.__ModuleLoader__.load({
               },
             }),
           ])
+        }
+        if (tab === 'market') {
+          return h(MarketPanel, { key: 'market', t, data: current.data })
         }
         if (tab === 'positions') {
           if ((current.data.positions ?? []).length === 0) {

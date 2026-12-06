@@ -724,6 +724,52 @@ assert.ok(
   'picking a month re-queries the Host',
 )
 
+/* ------------------------------------------------------------------ market */
+
+responses.set('market', {
+  ok: true,
+  as_of: '2026-12-06 14:30:00',
+  headline: '恐慌杀跌：上证 -1.24%，两市 456 涨 / 4812 跌，跌停 57 家',
+  regime: { label: '恐慌杀跌', score: -2, basis: [], components: { trend: 0, breadth: -1, volume: -0.5, global: -0.5 } },
+  indices: {
+    core: [{ code: '000001', name: '上证指数', price: 3900, change_pct: -1.24, above_count: 0, alignment: '空头排列', stage: { from_high_pct: -6.1 } }],
+    reference: [],
+    sentiment: [{ code: '399006', name: '创业板指', price: 2500, change_pct: -2.5, above_count: 0, alignment: '空头排列', stage: { from_high_pct: -9 } }],
+  },
+  turnover: { total: 2.02e12, prev: 1.63e12, change_pct: 24.26, label: '明显放量' },
+  breadth: { up: 456, down: 4812, ratio: 0.09, limit_up: 37, limit_down: 57, broken: 27, broken_rate_pct: 42.19, lianban_height: 3, label: '普跌' },
+  global: { label: '情绪偏冷', us_avg_pct: -1.54, evidence: '美股均 -1.54%，恒生 -1.17%' },
+  news: { items: [{ title: '央行降准 0.5 个百分点', tone: '利好', time: 0 }], tone_counts: { 利好: 1 }, quality: 'ok' },
+  dimensions: [
+    { id: 'trend', title: '趋势', label: '空头排列', quality: 'ok', evidence: ['上证指数 0/4 条均线之上'] },
+    { id: 'volume', title: '量能', label: '明显放量', quality: 'ok', evidence: ['两市成交 20200 亿'] },
+    { id: 'breadth', title: '宽度与情绪', label: '普跌', quality: 'ok', evidence: ['涨跌家数比 0.09'] },
+    { id: 'global', title: '外盘映射', label: '情绪偏冷', quality: 'ok', evidence: ['美股均 -1.54%'] },
+    { id: 'news', title: '政策与消息面', label: '利多 1 / 利空 0', quality: 'ok', evidence: ['央行降准 0.5 个百分点（利好）'] },
+  ],
+  position: { cap_pct: 10, add_trigger: '不主动加仓，只保留观察', cut_trigger: '已有仓位优先减到下限' },
+  data_quality: 'ok',
+  warnings: [],
+  discipline: '只给条件判断与应对预案，不做点位预测。',
+})
+
+const marketTab = findAll(tree, (node) => node.type === 'button' && textOf(node) === '大盘')[0]
+assert.ok(marketTab, 'the market tab is offered')
+marketTab.props.onClick()
+text = await settle()
+runEffects()
+text = await settle()
+assert.ok(calls.some((call) => call.route === 'market'), 'opening the tab asks the Host for a market read')
+assert.match(text, /恐慌杀跌/, 'the verdict leads the page')
+assert.match(text, /趋势/, 'the first dimension is rendered')
+assert.match(text, /轮廓|宽度与情绪/, 'the breadth dimension is rendered')
+assert.match(text, /不是这里|外盘映射/, 'the overnight map is rendered')
+assert.match(text, /政策与消息面/, 'the news dimension is rendered')
+assert.match(text, /总仓位上限/, 'the position plan is rendered')
+assert.match(text, /10%/, 'the exposure ceiling carries its number')
+assert.match(text, /仅作情绪参考/, 'ChiNext is labelled sentiment-only')
+assert.match(text, /只给条件判断/, 'the discipline line is shown')
+
 /* ---------------------------------------------------------- empty handling */
 
 responses.set('ledger', { positions: [], totals: {}, count: 0, ledger_path: 'C:/x/ledger.json' })
@@ -802,4 +848,4 @@ assert.equal(scanCall?.body?.exclude_held, true, 'toggling the switch re-scans w
 assert.equal(heldBox.props.checked, false, 'the switch reflects state before re-render only')
 assert.match(text, /只看未持仓/, 'the label survives the re-render')
 
-console.log('client smoke: 76 checks failed 0 — ok')
+console.log('client smoke: 87 checks failed 0 — ok')

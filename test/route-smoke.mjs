@@ -86,14 +86,19 @@ const ctx = {
 
 apply(ctx)
 
-assert.equal(tools.length, 9, 'nine tools register')
+assert.equal(tools.length, 10, 'ten tools register')
 assert.deepEqual(
   tools.map((tool) => tool.name).sort(),
-  ['ledger_view', 'stock_calibrate', 'stock_close', 'stock_edit', 'stock_open', 'stock_reduce', 'stock_refresh', 'stock_review', 'stock_scan'],
+  ['ledger_view', 'market_view', 'stock_calibrate', 'stock_close', 'stock_edit', 'stock_open', 'stock_reduce', 'stock_refresh', 'stock_review', 'stock_scan'],
 )
-assert.equal(routes.length, 12, 'every page route registers')
+assert.equal(routes.length, 13, 'every page route registers')
 const route = routes.find((item) => item.path === '/api/dsh-stock-tracker/ledger')
 assert.ok(routes.find((item) => item.path === '/api/dsh-stock-tracker/review'), 'review route is registered')
+assert.deepEqual(
+  routes.find((item) => item.path === '/api/dsh-stock-tracker/market')?.methods,
+  ['GET', 'POST'],
+  'the market route answers the page POST as well as a plain GET',
+)
 assert.ok(route, 'ledger route is registered')
 assert.equal(route.path, '/api/dsh-stock-tracker/ledger')
 assert.deepEqual(route.methods, ['POST'])

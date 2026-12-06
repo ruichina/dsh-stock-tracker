@@ -36,6 +36,7 @@ import {
 } from './lib/ledger.js'
 import { fetchQuote } from './lib/quotes.js'
 import { normalizeHorizon, reviewScanHistory } from './lib/review-store.js'
+import { marketSnapshot } from './lib/market.js'
 import {
   Config,
   isQuoteSourceConfigured,
@@ -748,6 +749,58 @@ export function apply(ctx, config) {
     })))
 
     disposers.push(ctx.tools.register(defineTool({
+      name: 'market_view',
+      description:
+        '给一份 A 股大盘研判，结论先行。'
+        + '定性只有五档：强势上攻 / 震荡偏强 / 震荡偏弱 / 弱势调整 / 恐慌杀跌。'
+        + '分析标的固定为：核心指数 上证指数、沪深300、中证1000；深证成指仅作参考；'
+        + '创业板指与科创50 只作情绪参考，不展开任何个股推荐。'
+        + '五个维度按固定顺序输出：①趋势（相对 MA5/MA10/MA20/MA60 的位置、均线排列、距 60 日高低点）'
+        + '②量能（两市成交额、较前一日放量/缩量幅度、量价是否配合）'
+        + '③宽度与情绪（涨跌家数比、涨停跌停家数、炸板率、连板高度、北向资金）'
+        + '④外盘映射（道指/纳指/标普/恒生，只标注对 A 股开盘的情绪传导，不等同基本面）'
+        + '⑤政策与消息面（近 14 天政策类快讯，逐条标 利好/利空/中性）。'
+        + '纪律：每个结论都带 evidence 数据依据；任何数据源取不到时该维度 quality 记为 partial/missing 并写明「数据存疑」，绝不编造数字；'
+        + '只给条件判断与应对预案，不做点位预测。'
+        + 'position 给出当前环境下的总仓位上限 cap_pct 与加仓/减仓触发条件（add_trigger / cut_trigger）。'
+        + 'regime.basis 是定性的计算依据，regime.components 是趋势/宽度/量能/外盘四项的得分。',
+      parameters: {},
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            ok: { type: 'boolean', required: true },
+            as_of: { type: 'string' },
+            headline: { type: 'string' },
+            regime: { type: 'json' },
+            indices: { type: 'json' },
+            turnover: { type: 'json' },
+            breadth: { type: 'json' },
+            global: { type: 'json' },
+            northbound: { type: 'json' },
+            news: { type: 'json' },
+            dimensions: { type: 'json' },
+            position: { type: 'json' },
+            data_quality: { type: 'string' },
+            warnings: { type: 'json' },
+            discipline: { type: 'string' },
+            error: ERROR_PROP,
+          },
+        },
+        render: renderJson,
+      },
+      timeoutMs: 45000,
+      execute: async () => {
+        try {
+          return await marketSnapshot({})
+        } catch (error) {
+          return failure(ctx, error)
+        }
+      },
+    })))
+
+    disposers.push(ctx.tools.register(defineTool({
       name: 'stock_close',
       description:
         '按指定价格清仓一只持仓：从持仓里移除，写入历史（closed），并算好已实现盈亏与持有天数。'
@@ -803,7 +856,7 @@ export function apply(ctx, config) {
     return () => {
       for (const dispose of disposers.splice(0)) dispose?.()
     }
-  }, 'dsh-stock-tracker: stock_open, stock_refresh, ledger_view, stock_close, stock_reduce, stock_edit, stock_scan, stock_calibrate and stock_review tools')
+  }, 'dsh-stock-tracker: stock_open, stock_refresh, ledger_view, stock_close, stock_reduce, stock_edit, stock_scan, stock_calibrate, stock_review and market_view tools')
 
   // The settings page is a pure reader: one route, no writes, same numbers as
   // ledger_view. Registered on the authenticated Web channel so it inherits the
@@ -864,6 +917,25 @@ export function apply(ctx, config) {
           return jsonResponse({ ok: true, value: { horizon, records: result.records, summary: result.summary } })
         } catch (error) {
           return jsonResponse({ ok: false, error: { code: 'REVIEW_FAILED', message: (error instanceof Error ? error.message : String(error)) } })
+        }
+      },
+    }))
+
+    // Market read for the 大盘 tab: same numbers the market_view tool returns.
+    disposers.push(registry.register({
+      path: `${API_PREFIX}/market`,
+      methods: ['GET', 'POST'],
+      fetch: async () => {
+        try {
+          return jsonResponse({ ok: true, value: await marketSnapshot({}) })
+        } catch (error) {
+          return jsonResponse({
+            ok: false,
+            error: {
+              code: error?.code ?? 'MARKET_FAILED',
+              message: error?.message ?? String(error),
+            },
+          })
         }
       },
     }))
