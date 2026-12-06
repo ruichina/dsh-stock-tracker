@@ -262,7 +262,7 @@ token 在内存里是**不可枚举**属性，`JSON.stringify` 带不出去；�
 
 ## 大盘（0.25.0）
 
-侧边栏「大盘」tab，或者直接调 `market_view`。
+侧边栏「大盘」tab（排在 tab 条第一位，并且是默认打开的那一页），或者直接调 `market_view`。
 
 **分析标的**（页面按角色分三组，`indices.core / reference / sentiment`）
 

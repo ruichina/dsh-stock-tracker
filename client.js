@@ -1759,7 +1759,7 @@ window.__ModuleLoader__.load({
 
     function Page(props) {
       const t = props.t
-      const [tab, setTab] = React.useState('recommend')
+      const [tab, setTab] = React.useState('market')
       const [target, setTarget] = React.useState(null)
       const [adding, setAdding] = React.useState(null)
       const [ticket, setTicket] = React.useState(null)
@@ -1926,10 +1926,10 @@ window.__ModuleLoader__.load({
       }
 
       const tabs = [
+        { id: 'market', label: t('tabMarket') },
         { id: 'recommend', label: t('tabRecommend') },
         { id: 'positions', label: t('tabPositions') },
         { id: 'history', label: t('tabHistory') },
-        { id: 'market', label: t('tabMarket') },
       ]
 
       const busy = current.status === 'refreshing'

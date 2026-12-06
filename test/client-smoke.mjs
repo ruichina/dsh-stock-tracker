@@ -343,6 +343,18 @@ responses.set('scan', {
 runEffects()
 
 let text = await settle()
+// The panel now opens on 大盘; the recommend assertions below need that tab.
+const tabButtons = findAll(tree, (node) => node.type === 'button' && ['大盘', '推荐', '我的持仓', '历史'].includes(textOf(node)))
+assert.equal(tabButtons.map(textOf).join(' '), '大盘 推荐 我的持仓 历史', '大盘 is the first tab')
+runEffects()
+text = await settle()
+assert.ok(calls.some((call) => call.route === 'market'), 'the panel opens on the 大盘 view and asks the Host for it')
+const firstRecommend = findAll(tree, (node) => node.type === 'button' && textOf(node) === '推荐')[0]
+assert.ok(firstRecommend, 'the recommend tab is still offered')
+firstRecommend.props.onClick()
+text = await settle()
+runEffects()
+text = await settle()
 assert.match(text, /股票台账/)
 assert.match(text, /推荐/)
 assert.match(text, /试仓/)
