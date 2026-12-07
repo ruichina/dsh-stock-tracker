@@ -206,6 +206,10 @@ assert.ok(plan.add1 < plan.trial, '加仓价 sits below the 建仓价')
 assert.equal(plan.cost_stop, 1395, '成本 × 0.93 是硬止损')
 assert.ok(plan.clear_price >= plan.structure_stop, '清仓价不弱于结构止损')
 assert.ok(plan.clear_price >= plan.cost_stop, '清仓价不弱于成本硬止损')
+assert.ok(plan.reduce > 0, '减仓价来自上方最近的平台高点')
+assert.equal(typeof plan.t.suitable, 'boolean', 'T 判定由 Host 给出')
+assert.ok(plan.swing_pct >= 1.2 && plan.swing_pct <= 6, '振幅 clamp 在 1.2–6%')
+assert.ok(plan.t.reason.length > 0, 'T 判定带理由')
 assert.equal(Object.keys(levelsPayload.value.items).length, 1, 'duplicate and malformed codes collapse')
 
 // /close and /history must agree with the tool, and /scan must report an
