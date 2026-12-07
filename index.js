@@ -277,6 +277,31 @@ async function refreshPositions(target, { code, price } = {}) {
   return result
 }
 
+/**
+ * Take one live quote right after a buy and store it as the position's current
+ * price, so a freshly added row does not open with 现价 === 成本 and a flat
+ * 0.00%. The buy price remains the cost basis; only last_price moves.
+ *
+ * A quote server that is down, slow or does not know the code must never fail
+ * the write: the position keeps its entry price and the caller still gets its
+ * receipt. Returns the refreshed row, or null when the lookup failed.
+ * @param {import('./lib/ledger.js').StockLedger} target
+ * @param {string} code
+ * @returns {Promise<object | null>}
+ */
+async function syncNewPosition(target, code) {
+  try {
+    // Shorter than a refresh: the write is already durable, this is just the
+    // marking price, and three sources at 4s each still fit the tool timeout.
+    const quote = await fetchQuote(code, { timeoutMs: 4000 })
+    const applied = await target.applyPrices([{ code, price: quote.price, name: quote.name }])
+    return applied.updated[0] ?? null
+  } catch (error) {
+    logWarn(`建仓后取 ${code} 行情失败，沿用买入价作现价：${error instanceof Error ? error.message : String(error)}`)
+    return null
+  }
+}
+
 export function apply(ctx, config) {
   logWarn = (message) => {
     try { ctx.logger?.warn?.('dsh-stock-tracker: %s', message) } catch { /* logging must never break a write */ }
@@ -289,7 +314,7 @@ export function apply(ctx, config) {
       description:
         '记录一笔 A 股买入到本地台账（~/.dsh/stock-tracker/ledger.json）。code 必须是 6 位数字字符串；'
         + '同一代码再次 stock_open 会按成交量加权平均成本合并，不会产生重复持仓。'
-        + '现价（last_price）在新仓位时等于买入价，已有仓位时保持不变，因此返回值里的 pnl / pnl_pct '
+        + '建仓成功后会立刻取一次实时行情作为现价（取不到时退回买入价），已有仓位再加仓时现价保持不变，因此返回值里的 pnl / pnl_pct '
         + '始终是相对台账当前现价算好的。',
       parameters: {
         code: {
@@ -342,18 +367,20 @@ export function apply(ctx, config) {
           const quantity = parseQuantity(args?.quantity)
           const displayName = normalizeName(args?.name)
           const result = await ledger.open({ code, price, quantity, name: displayName })
+          const position = (await syncNewPosition(ledger, result.position.code)) ?? result.position
+          const snapshot = await ledger.view()
           return {
             ok: true,
             created: result.created,
-            code: result.position.code,
-            name: result.position.name,
-            price: result.position.price,
-            quantity: result.position.quantity,
-            last_price: result.position.last_price,
-            pnl: result.position.pnl,
-            pnl_pct: result.position.pnl_pct,
-            position_count: result.count,
-            totals: result.totals,
+            code: position.code,
+            name: position.name,
+            price: position.price,
+            quantity: position.quantity,
+            last_price: position.last_price,
+            pnl: position.pnl,
+            pnl_pct: position.pnl_pct,
+            position_count: snapshot.count,
+            totals: snapshot.totals,
             ledger_path: ledger.file,
           }
         } catch (error) {
@@ -1266,7 +1293,19 @@ export function apply(ctx, config) {
             price: body?.price,
             quantity: body?.quantity,
           })
-          return jsonResponse({ ok: true, value: { ...result, ledger_path: ledger.file } })
+          // The page's add lands on the same live marking as the stock_open tool.
+          const position = (await syncNewPosition(ledger, result.position.code)) ?? result.position
+          const snapshot = await ledger.view()
+          return jsonResponse({
+            ok: true,
+            value: {
+              ...result,
+              position,
+              count: snapshot.count,
+              totals: snapshot.totals,
+              ledger_path: ledger.file,
+            },
+          })
         } catch (error) {
           return jsonResponse({
             ok: false,

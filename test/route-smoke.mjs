@@ -79,6 +79,33 @@ function fakeResponse(url) {
   return { ok: true, status: 200, json: () => Promise.resolve(body) }
 }
 
+/**
+ * Install the fake quote/network stub for one section and return its undo.
+ *
+ * `open` and the page's `/open` route take one live quote right after a buy, so
+ * every section that writes a position pins the price it expects to be marked
+ * with; any other request still falls through to `fakeResponse`.
+ * @param {Record<string, number>} prices
+ * @returns {() => void}
+ */
+function stubQuotes(prices = {}) {
+  const real = globalThis.fetch
+  globalThis.fetch = async (url) => {
+    const text = String(url)
+    const code = text.includes('push2.eastmoney.com/api/qt/stock/get')
+      ? text.match(/(\d{6})/g)?.pop()
+      : undefined
+    if (code !== undefined && prices[code] !== undefined) {
+      const body = { data: { f43: Math.round(prices[code] * 100), f57: code, f58: '测试股', f59: 2 } }
+      return { ok: true, status: 200, json: () => Promise.resolve(body) }
+    }
+    return fakeResponse(text)
+  }
+  return () => {
+    globalThis.fetch = real
+  }
+}
+
 const routes = []
 const tools = []
 const ctx = {
@@ -133,8 +160,16 @@ assert.match(payload.value.ledger_path, /ledger\.json$/)
 
 // Refresh the ledger through the tools, then the same route must reflect it.
 const open = tools.find((tool) => tool.name === 'stock_open')
+// A buy is recorded at its cost basis and immediately marked at the live quote,
+// so the row opens with 成本 1500 / 现价 1512.34 instead of a flat 0.00%.
+let restoreQuotes = stubQuotes({ 600519: 1512.34 })
 const opened = await open.execute({ code: '600519', price: 1500, quantity: 100, name: '贵州茅台' })
+restoreQuotes()
 assert.equal(opened.ok, true)
+assert.equal(opened.price, 1500, 'the cost basis stays the buy price')
+assert.equal(opened.last_price, 1512.34, 'open marks the new row with one live quote')
+assert.equal(opened.pnl, 1234)
+assert.equal(opened.pnl_pct, 0.82)
 const refresh = tools.find((tool) => tool.name === 'stock_refresh')
 await refresh.execute({ code: '600519', price: 1613 })
 
@@ -142,6 +177,16 @@ const after = await (await route.fetch(new Request('http://localhost/x', { metho
 assert.equal(after.value.count, 1)
 assert.equal(after.value.positions[0].pnl, 11300)
 assert.equal(after.value.totals.pnl_pct, 7.53)
+
+// A dead quote server never fails the write: the row keeps the entry price.
+const realOffline = globalThis.fetch
+globalThis.fetch = () => Promise.reject(new Error('offline'))
+const offlineOpen = await open.execute({ code: '600036', price: 30, quantity: 100, name: '招商银行' })
+globalThis.fetch = realOffline
+assert.equal(offlineOpen.ok, true, 'a failed quote does not fail the buy')
+assert.equal(offlineOpen.price, 30)
+assert.equal(offlineOpen.last_price, 30, 'the fallback is the entry price')
+await tools.find((tool) => tool.name === 'stock_remove').execute({ code: '600036' })
 
 // /positions/levels answers one plan per code: 建仓 / 加仓 / 清仓 价位.
 const levelsRoute = routes.find((item) => item.path === '/api/dsh-stock-tracker/positions/levels')
@@ -215,6 +260,7 @@ assert.equal(emptied.value.count, 0)
 // stock_open does and reject cross-site writes.
 const openRoute = routes.find((item) => item.path === '/api/dsh-stock-tracker/open')
 assert.ok(openRoute, 'open route registers')
+restoreQuotes = stubQuotes({ 600519: 1200, 600036: 30.5, '000001': 12.19 })
 const openForbidden = await openRoute.fetch(crossSite('http://localhost/x'))
 assert.equal(openForbidden.status, 403)
 // A same-origin POST whose Request implementation hides Host still passes,
@@ -245,10 +291,12 @@ const pageOpen = await (await openRoute.fetch(fakeRequest({
 assert.equal(pageOpen.ok, true)
 assert.equal(pageOpen.value.created, true)
 assert.equal(pageOpen.value.position.code, '000001')
+assert.equal(pageOpen.value.position.last_price, 12.19, 'the page add is marked live too')
 const badOpen = await (await openRoute.fetch(fakeRequest({ code: '12345', price: 11, quantity: 100 }))).json()
 assert.equal(badOpen.ok, false)
 const afterPageOpen = await (await route.fetch(new Request('http://localhost/x', { method: 'POST' }))).json()
 assert.equal(afterPageOpen.value.count, 3)
+restoreQuotes()
 
 const historyPayload = await (await historyRoute.fetch(new Request('http://localhost/x', { method: 'POST' }))).json()
 assert.equal(historyPayload.value.closed.length, 1)
@@ -274,10 +322,12 @@ const crossAnalyze = await analyzeRoute.fetch(new Request('http://localhost/api/
 }))
 assert.equal(crossAnalyze.status, 403, 'cross-site analysis is refused')
 
+restoreQuotes = stubQuotes({ 600519: 1616 })
 const reopened = await (await openRoute.fetch(new Request('http://localhost/x', {
   method: 'POST',
   body: JSON.stringify({ code: '600519', price: 1600, quantity: 100 }),
 }))).json()
+restoreQuotes()
 assert.equal(reopened.ok, true, 'reopens a position for the analysis probe')
 
 const realFetch = globalThis.fetch
