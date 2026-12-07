@@ -262,6 +262,21 @@ check('capital comes from the free Sina flow endpoint, not a blocked one', () =>
   assert.ok(!result.warnings.some((line) => line.includes('资金流接口不可用')), JSON.stringify(result.warnings))
 })
 
+check('the trend and capital reasons speak the same language as their scores', () => {
+  // 绝对分改造把 trend/capital 换成了规则函数，理由若仍抄因子模型的原始值，
+  // 就会出现「趋势 2 分、理由写着距高点 −45%」。这条盯住两者同源。
+  for (const candidate of result.candidates) {
+    assert.match(candidate.reasons.trend, /多头排列|站在 MA20 上方|跌破 MA20|日线不足 21 根/,
+      `trend ${candidate.scores.trend}: ${candidate.reasons.trend}`)
+    assert.match(candidate.reasons.capital, /主力净流入占成交额|资金数据缺失/,
+      `capital ${candidate.scores.capital}: ${candidate.reasons.capital}`)
+    // 满分维度不该出现在「没给分」的风险清单里。
+    if (candidate.scores.trend === 2) {
+      assert.ok(!candidate.detail.risk.some((line) => line.startsWith('趋势没给分')), candidate.detail.risk.join('|'))
+    }
+  }
+})
+
 check('each candidate explains its opportunity and its risk', () => {
   for (const candidate of result.candidates) {
     assert.ok(candidate.detail && typeof candidate.detail === 'object')
