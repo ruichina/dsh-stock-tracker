@@ -292,6 +292,36 @@ await check('edit corrects cost and quantity, never the realised side', async ()
   await rm(dir, { recursive: true, force: true })
 })
 
+await check('remove deletes a position without touching history or realised P/L', async () => {
+  const dir = await mkdtemp(join(root, 'remove-'))
+  const ledger = new StockLedger(join(dir, 'ledger.json'))
+  await ledger.open({ code: '600519', price: 1500, quantity: 100, name: '贵州茅台' })
+  // A closed trade that must survive the remove untouched.
+  await ledger.close({ code: '600519', close_price: 1600 })
+
+  await ledger.open({ code: '000001', price: 10, quantity: 1000, name: '平安银行' })
+  const result = await ledger.remove({ code: '000001' })
+  assert.equal(result.removed, true)
+  assert.equal(result.code, '000001')
+  assert.equal(result.count, 0)
+  const snapshot = await ledger.view()
+  assert.equal(snapshot.positions.length, 0)
+  assert.equal(snapshot.totals.realized_pnl, 0, 'no realised P/L is booked by a delete')
+  const history = await ledger.history()
+  assert.equal(history.closed.length, 1, 'the earlier close record is still there')
+  assert.equal(history.closed[0].code, '600519')
+
+  await assert.rejects(
+    () => ledger.remove({ code: '000001' }),
+    (error) => error instanceof LedgerError && error.code === 'NOT_FOUND',
+  )
+  await assert.rejects(
+    () => ledger.remove({ code: '12345' }),
+    (error) => error instanceof LedgerError && error.code === 'INVALID_CODE',
+  )
+  await rm(dir, { recursive: true, force: true })
+})
+
 await rm(root, { recursive: true, force: true })
 
 if (failures > 0) {

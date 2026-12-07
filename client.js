@@ -151,6 +151,11 @@ window.__ModuleLoader__.load({
       reduceShares: '减仓',
       editShares: '编辑',
       close: '清仓',
+      removeShares: '删除',
+      removeTitle: '删除持仓 {code}',
+      removeHint: '直接从台账移除这条持仓：不写入历史、不计算已实现盈亏。此操作不可撤销，确认删除吗？',
+      removing: '删除中…',
+      confirmRemove: '确认删除',
       addTitle: '加仓 {code}',
       addHint: '按现价或你能成交的价格买入，成本价按加权平均重新算。',
       reduceTitle: '减仓 {code}',
@@ -334,6 +339,11 @@ window.__ModuleLoader__.load({
       reduceShares: 'Reduce',
       editShares: 'Edit',
       close: 'Close',
+      removeShares: 'Delete',
+      removeTitle: 'Delete position {code}',
+      removeHint: 'Remove this row from the ledger outright: no history entry, no realized P&L. This cannot be undone. Delete it?',
+      removing: 'Deleting…',
+      confirmRemove: 'Delete position',
       addTitle: 'Add to {code}',
       addHint: 'Buy more at the price you can get; the average cost is re-weighted.',
       reduceTitle: 'Reduce {code}',
@@ -837,9 +847,12 @@ window.__ModuleLoader__.load({
           h('td', { key: 'code', style: { ...cell('left'), fontWeight: held ? 600 : 400 } }, row.code),
           h('td', { key: 'name', style: cell('left') }, row.name || '—'),
           h('td', { key: 'score', style: { ...cell(), fontWeight: 600 } }, asNumber(row.score) === null ? '—' : String(row.score)),
-          h('td', { key: 'price', style: cell() }, currency(row.price)),
+          h('td', {
+            key: 'price',
+            style: { ...cell(), fontWeight: 700, color: toneOf(row.change_pct) },
+          }, currency(row.price)),
           h('td', { key: 'open', style: { ...cell(), color: palette.secondary } }, currency(row.open)),
-          h('td', { key: 'change', style: { ...cell(), color: toneOf(row.change_pct) } }, percent(row.change_pct)),
+          h('td', { key: 'change', style: { ...cell(), fontWeight: 700, color: toneOf(row.change_pct) } }, percent(row.change_pct)),
           h('td', { key: 'trial', style: { ...cell(), color: palette.secondary } }, currency(levels.trial)),
           h('td', { key: 'add', style: { ...cell(), color: palette.secondary } }, currency(levels.add1)),
           h('td', { key: 'reduce', style: { ...cell(), color: palette.secondary } }, currency(levels.reduce)),
@@ -958,7 +971,7 @@ window.__ModuleLoader__.load({
      * its distance come from the Host, so the page only formats them.
      */
     function PositionsTable(props) {
-      const { t, data, onClose, onAdd, onReduce, onEdit, picked, onPick, verdicts } = props
+      const { t, data, onClose, onRemove, onAdd, onReduce, onEdit, picked, onPick, verdicts } = props
       const positions = Array.isArray(data.positions) ? data.positions : []
       const totals = data.totals ?? {}
       // 表头逐列对齐：代码/名称靠左，数字列靠右，和 tbody 里的 cell() 用同一套对齐。
@@ -997,7 +1010,7 @@ window.__ModuleLoader__.load({
         })),
         h('td', {
           key: 'actions',
-          style: { ...cellStyle('right'), width: 208 },
+          style: { ...cellStyle('right'), width: 254 },
         }, h('div', {
           key: 'row',
           style: { display: 'flex', gap: 6, justifyContent: 'flex-end' },
@@ -1006,6 +1019,12 @@ window.__ModuleLoader__.load({
           { key: 'reduce', label: t('reduceShares'), run: onReduce },
           { key: 'edit', label: t('editShares'), run: onEdit },
           { key: 'close', label: t('close'), run: onClose },
+          {
+            key: 'remove',
+            label: t('removeShares'),
+            run: onRemove,
+            style: { ...buttonStyle('ghost'), color: palette.down, padding: '4px 8px', fontSize: 12 },
+          },
         ].map((action) => h('button', {
           key: action.key,
           type: 'button',
@@ -1013,7 +1032,7 @@ window.__ModuleLoader__.load({
             if (event && typeof event.stopPropagation === 'function') event.stopPropagation()
             action.run(row)
           },
-          style: { ...buttonStyle('ghost'), padding: '4px 8px', fontSize: 12 },
+          style: action.style ?? { ...buttonStyle('ghost'), padding: '4px 8px', fontSize: 12 },
         }, action.label)))),
       ]
       const metrics = [
@@ -1577,6 +1596,68 @@ window.__ModuleLoader__.load({
       ]))
     }
 
+    function RemoveDialog(props) {
+      const { t, target, onCancel, onConfirm } = props
+      const [busy, setBusy] = React.useState(false)
+      const [error, setError] = React.useState(null)
+
+      const submit = async (event) => {
+        if (event?.preventDefault) event.preventDefault()
+        setBusy(true)
+        setError(null)
+        try {
+          await onConfirm()
+        } catch (failure) {
+          setError(failure?.message ?? String(failure))
+          setBusy(false)
+        }
+      }
+
+      return h('div', {
+        style: {
+          position: 'fixed',
+          inset: 0,
+          zIndex: 60,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: 'color-mix(in srgb, var(--dsw-alias-bg-overlay) 70%, transparent)',
+        },
+      }, h('form', {
+        onSubmit: submit,
+        style: {
+          width: 340,
+          padding: '18px 20px',
+          borderRadius: 10,
+          border: `1px solid ${palette.borderStrong}`,
+          background: palette.layer2,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 10,
+          color: palette.label,
+        },
+      }, [
+        h('div', { key: 'title', style: { fontSize: 14, fontWeight: 600 } }, t('removeTitle', { code: target.code })),
+        h('p', { key: 'hint', style: { margin: 0, fontSize: 12, color: palette.secondary, lineHeight: 1.6 } }, t('removeHint')),
+        error ? h('p', { key: 'error', style: { margin: 0, fontSize: 12, color: palette.up } }, error) : null,
+        h('div', { key: 'actions', style: { display: 'flex', justifyContent: 'flex-end', gap: 8, paddingTop: 4 } }, [
+          h('button', {
+            key: 'cancel',
+            type: 'button',
+            onClick: onCancel,
+            style: buttonStyle('ghost'),
+            disabled: busy,
+          }, t('cancel')),
+          h('button', {
+            key: 'ok',
+            type: 'submit',
+            style: { ...buttonStyle('primary'), background: palette.down, borderColor: palette.down },
+            disabled: busy,
+          }, busy ? t('removing') : t('confirmRemove')),
+        ]),
+      ]))
+    }
+
     function AddDialog(props) {
       const { t, row, onCancel, onConfirm } = props
       const [price, setPrice] = React.useState(row?.price ? String(row.price) : '')
@@ -2085,6 +2166,7 @@ window.__ModuleLoader__.load({
       const t = props.t
       const [tab, setTab] = React.useState('market')
       const [target, setTarget] = React.useState(null)
+      const [removeTarget, setRemoveTarget] = React.useState(null)
       const [adding, setAdding] = React.useState(null)
       const [manual, setManual] = React.useState(false)
       const [ticket, setTicket] = React.useState(null)
@@ -2259,6 +2341,15 @@ window.__ModuleLoader__.load({
         scan.reload()
       }
 
+      const removePosition = async () => {
+        await request('remove', { code: removeTarget.code })
+        setRemoveTarget(null)
+        setSelected(null)
+        setAnalysis({ status: 'idle' })
+        positions.reload()
+        scan.reload()
+      }
+
       const tabs = [
         { id: 'market', label: t('tabMarket') },
         { id: 'recommend', label: t('tabRecommend') },
@@ -2337,6 +2428,7 @@ window.__ModuleLoader__.load({
                 t,
                 data: current.data,
                 onClose: setTarget,
+                onRemove: setRemoveTarget,
                 onAdd: (row) => openTicket('add', row),
                 onReduce: (row) => openTicket('reduce', row),
                 onEdit: (row) => openTicket('edit', row),
@@ -2468,6 +2560,13 @@ window.__ModuleLoader__.load({
           target,
           onCancel: () => setTarget(null),
           onConfirm: closePosition,
+        }) : null,
+        removeTarget ? h(RemoveDialog, {
+          key: 'remove-dialog',
+          t,
+          target: removeTarget,
+          onCancel: () => setRemoveTarget(null),
+          onConfirm: removePosition,
         }) : null,
       ])
     }
