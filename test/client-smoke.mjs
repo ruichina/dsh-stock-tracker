@@ -177,6 +177,22 @@ const t = (key, vars) => {
     invalidQuantity: '股数必须是大于 0 的整数',
     cancel: '取消',
     loading: '正在读取…',
+    manualAdd: '手动添加',
+    manualAddTitle: '手动添加持仓',
+    manualSearchPlaceholder: '代码 / 名称 / 拼音首字母',
+    manualSearchHint: '输入 6 位代码、股票名称或拼音首字母。',
+    manualSearching: '搜索中…',
+    manualNoMatch: '没有匹配的 A 股，换个关键词试试。',
+    manualSearchFailed: '搜索失败：{message}',
+    manualDirectAdd: '直接添加 {code}',
+    manualPicked: '已选择 {code} {name}',
+    manualBack: '重新搜索',
+    manualPriceHint: '已填入最新价，改成你的实际成交价即可。',
+    manualNoPrice: '没取到最新价，请输入成交价。',
+    manualConfirm: '加入台账',
+    manualAdding: '加入中…',
+    emptyPositions: '还没有持仓。',
+    emptyHistory: '还没有清仓记录。',
     unconfigured: '未配置行情源',
     unconfiguredHint: '未配置行情源：请先在插件设置里填写 Tushare 凭证，或把数据源切回东方财富。',
   }
@@ -291,6 +307,7 @@ responses.set('scan', {
       score: 7,
       dims: { capital: 2, trend: 1, catalyst: 2, performance: 1, global: 1 },
       price: 1613,
+      open: 1601.5,
       change_pct: 1.2,
       levels: { trial: 1580.74, add1: 1548.48, add2: 1500.09, reduce: 1774.3, stop: 1516.22 },
       reasons: {
@@ -319,6 +336,7 @@ responses.set('scan', {
       score: 5,
       dims: { capital: 1, trend: 1, catalyst: 1, performance: 1, global: 1 },
       price: 10.2,
+      open: 10.05,
       change_pct: -0.5,
       levels: { trial: 9.996, add1: 9.792, add2: 9.486, reduce: 11.22, stop: 9.588 },
       reasons: {
@@ -367,6 +385,12 @@ assert.match(text, /持仓中 · 成本 1,550\.00 · 浮盈 \+4\.06%/)
 assert.match(text, /已过滤创业板 31 只、科创板 26 只，扫描时间/)
 assert.match(text, /浦发银行/)
 assert.match(text, /1,613\.00/)
+// 开盘 / 涨幅 两列：数据来自 Host 的 scan 候选（open、change_pct），涨幅带涨跌色。
+assert.match(text, /开盘/)
+assert.match(text, /涨幅/)
+assert.match(text, /1,601\.50/)
+assert.match(text, /1\.20%/)
+assert.match(text, /10\.05/)
 
 const highlighted = findAll(tree, (node) => node.type === 'tr' && String(node.props?.style?.boxShadow ?? '').includes('inset 3px'))
 assert.equal(highlighted.length, 1, 'only the held row is highlighted')
@@ -535,6 +559,22 @@ assert.match(text, /最大单一持仓占比/)
 assert.match(text, /12,600\.00/)
 assert.match(text, /10\.63%/)
 assert.match(text, /清仓/)
+
+// 表头和数据列必须用同一套对齐：早前表头统一 textAlign:left，而数字单元格靠右，
+// 结果「数量」「成本」这些标题看着落在了数字左边。这里逐列比对，回归一次就失败。
+const positionsTable = findAll(tree, (node) => node.type === 'table'
+  && textOf(node).includes('数量')
+  && textOf(node).includes('距止损'))[0]
+assert.ok(positionsTable, 'the positions table is rendered')
+const headCells = findAll(findAll(positionsTable, (node) => node.type === 'tr')[0], (node) => node.type === 'th')
+const bodyRow = findAll(positionsTable, (node) => node.type === 'tr')
+  .find((row) => findAll(row, (node) => node.type === 'td').length === headCells.length)
+assert.equal(headCells.length, 12, 'positions table keeps its 12 columns')
+assert.deepEqual(
+  headCells.map((cell) => cell.props.style.textAlign ?? 'right'),
+  findAll(bodyRow, (node) => node.type === 'td').map((cell) => cell.props.style.textAlign ?? 'right'),
+  'every header column aligns with its cells',
+)
 
 /* ------------------------------------------------------------ live analysis */
 
@@ -716,6 +756,97 @@ const addCall = calls.find((call) => call.route === 'open' && call.body.quantity
 assert.ok(addCall, 'add shares reuses the /open route')
 assert.equal(addCall.body.code, '600519')
 
+/* ------------------------------------------------------------ manual add */
+
+// The empty book must still offer the way in: the note carries the button.
+responses.set('ledger', {
+  positions: [],
+  totals: { cost: 0, market_value: 0, pnl: 0, pnl_pct: 0, max_position_pct: 0 },
+  count: 0,
+  ledger_path: 'C:/x/ledger.json',
+})
+findAll(tree, (node) => node.type === 'button' && textOf(node) === '刷新')[0].props.onClick()
+text = await settle()
+assert.match(text, /还没有持仓/)
+const emptyAction = findAll(tree, (node) => node.type === 'button' && textOf(node) === '手动添加')[0]
+assert.ok(emptyAction, 'the empty note offers 手动添加')
+
+emptyAction.props.onClick()
+text = await settle()
+assert.match(text, /手动添加持仓/, 'the manual dialog opens')
+assert.match(text, /6 位代码、股票名称或拼音首字母/)
+
+const searchInput = () => findAll(tree, (node) => node.type === 'input'
+  && node.props?.placeholder === '代码 / 名称 / 拼音首字母')[0]
+const searchTerm = async (value) => {
+  searchInput().props.onChange({ target: { value } })
+  await settle()
+  runEffects()
+  await new Promise((resolveTimer) => setTimeout(resolveTimer, 360))
+  return settle()
+}
+
+// "600000" has no hit in the fake endpoint, so it must fall back to a direct
+// row the user can still add — the ledger only needs the code.
+responses.set('search', { items: [] })
+text = await searchTerm('600000')
+assert.match(text, /直接添加 600000/, 'a six-digit term is always addable')
+
+const directRow = findAll(tree, (node) => node.type === 'button' && textOf(node).includes('直接添加 600000'))[0]
+directRow.props.onClick()
+await settle()
+await tick()
+text = await settle()
+assert.match(text, /已选择 600000/)
+assert.match(text, /没取到最新价/, 'no price is a hint, not an error')
+
+let fillInputs = findAll(tree, (node) => node.type === 'input')
+fillInputs[0].props.onChange({ target: { value: '10.2' } })
+await settle()
+fillInputs = findAll(tree, (node) => node.type === 'input')
+fillInputs[1].props.onChange({ target: { value: '200' } })
+await settle()
+findAll(tree, (node) => node.type === 'form')[0].props.onSubmit({ preventDefault() {} })
+text = await settle()
+const directOpen = calls.find((call) => call.route === 'open' && call.body.code === '600000')
+assert.ok(directOpen, 'a direct add still goes through /open')
+assert.deepEqual(directOpen.body, { code: '600000', price: 10.2, quantity: 200 })
+assert.doesNotMatch(text, /手动添加持仓/, 'the dialog closes after a direct add')
+
+// Reopen via the header button. The old term is still in the box, so search
+// again with pinyin initials and pick the hit this time.
+responses.set('search', { items: [] })
+findAll(tree, (node) => node.type === 'button' && textOf(node) === '手动添加')[0].props.onClick()
+text = await settle()
+findAll(tree, (node) => node.type === 'button' && textOf(node) === '重新搜索')[0].props.onClick()
+text = await settle()
+// A finished search with no hit says so instead of leaving an empty box.
+text = await searchTerm('zz')
+assert.match(text, /没有匹配的 A 股/)
+responses.set('search', { items: [{ code: '000001', name: '平安银行', price: 9.8, pinyin: 'payh' }] })
+const beforeSearch = calls.length
+text = await searchTerm('payh')
+const searchCall = calls.slice(beforeSearch).reverse().find((call) => call.route === 'search')
+assert.ok(searchCall, 'typing queries the host')
+assert.deepEqual(searchCall.body, { query: 'payh' }, 'the debounced term is what gets searched')
+assert.match(text, /平安银行/, 'the hit is listed')
+
+findAll(tree, (node) => node.type === 'button' && textOf(node).includes('平安银行'))[0].props.onClick()
+await settle()
+await tick()
+text = await settle()
+assert.match(text, /已选择 000001 平安银行/)
+fillInputs = findAll(tree, (node) => node.type === 'input')
+assert.equal(fillInputs[0].props.value, '9.8', 'the latest price is prefilled')
+fillInputs[1].props.onChange({ target: { value: '300' } })
+await settle()
+findAll(tree, (node) => node.type === 'form')[0].props.onSubmit({ preventDefault() {} })
+text = await settle()
+const searchOpen = calls.find((call) => call.route === 'open' && call.body.code === '000001')
+assert.ok(searchOpen, 'a picked hit goes through /open')
+assert.deepEqual(searchOpen.body, { code: '000001', name: '平安银行', price: 9.8, quantity: 300 })
+assert.doesNotMatch(text, /手动添加持仓/, 'the dialog closes after a picked add')
+
 /* ----------------------------------------------------------------- history */
 
 const historyTab = findAll(tree, (node) => node.type === 'button' && textOf(node) === '历史')[0]
@@ -860,4 +991,4 @@ assert.equal(scanCall?.body?.exclude_held, true, 'toggling the switch re-scans w
 assert.equal(heldBox.props.checked, false, 'the switch reflects state before re-render only')
 assert.match(text, /只看未持仓/, 'the label survives the re-render')
 
-console.log('client smoke: 87 checks failed 0 — ok')
+console.log('client smoke: 95 checks failed 0 — ok')

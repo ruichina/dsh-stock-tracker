@@ -67,7 +67,7 @@ window.__ModuleLoader__.load({
       colAlign: '均线排列',
       colFromHigh: '距 60 日高',
       emptyScan: '暂无候选，点刷新重新扫描。',
-      emptyPositions: '还没有持仓。用 stock_open 记一笔，或让它出现在推荐页。',
+      emptyPositions: '还没有持仓。点右上角「手动添加」按代码 / 名称 / 拼音首字母搜一只，或用 stock_open 记一笔。',
       emptyHistory: '还没有清仓记录。',
       unconfigured: '未配置行情源',
       unconfiguredHint: '未配置行情源：请先在插件设置里填写 Tushare 凭证，或把数据源切回东方财富。',
@@ -93,10 +93,26 @@ window.__ModuleLoader__.load({
       adding: '加入中…',
       invalidQuantity: '股数必须是大于 0 的整数',
       addedOk: '已加入台账',
+      manualAdd: '手动添加',
+      manualAddTitle: '手动添加持仓',
+      manualSearchPlaceholder: '代码 / 名称 / 拼音首字母',
+      manualSearchHint: '输入 6 位代码、股票名称或拼音首字母，例如 600519、茅台、gzmt。',
+      manualSearching: '搜索中…',
+      manualNoMatch: '没有匹配的 A 股，换个关键词试试。',
+      manualSearchFailed: '搜索失败：{message}',
+      manualDirectAdd: '直接添加 {code}',
+      manualPicked: '已选择 {code} {name}',
+      manualBack: '重新搜索',
+      manualPriceHint: '已填入最新价，改成你的实际成交价即可。',
+      manualNoPrice: '没取到最新价，请输入成交价。',
+      manualConfirm: '加入台账',
+      manualAdding: '加入中…',
       colCode: '代码',
       colName: '名称',
       colScore: '评分',
       colPrice: '现价',
+      colOpen: '开盘',
+      colChangePct: '涨幅',
       colTrial: '试仓',
       colAdd: '加仓',
       colReduce: '减仓',
@@ -233,7 +249,7 @@ window.__ModuleLoader__.load({
       colAlign: 'Alignment',
       colFromHigh: 'vs 60d high',
       emptyScan: 'No ideas yet — hit refresh to scan again.',
-      emptyPositions: 'No positions yet. Record one with stock_open.',
+      emptyPositions: 'No positions yet. Use "Add manually" above to search by code / name / pinyin initials, or record one with stock_open.',
       emptyHistory: 'No closed trades yet.',
       unconfigured: 'Quote source not configured',
       unconfiguredHint:
@@ -260,10 +276,26 @@ window.__ModuleLoader__.load({
       adding: 'Adding…',
       invalidQuantity: 'Shares must be a whole number above 0',
       addedOk: 'Added to the ledger',
+      manualAdd: 'Add manually',
+      manualAddTitle: 'Add a position manually',
+      manualSearchPlaceholder: 'Code / name / pinyin initials',
+      manualSearchHint: 'Type a 6-digit code, a stock name or its pinyin initials — e.g. 600519, 茅台, gzmt.',
+      manualSearching: 'Searching…',
+      manualNoMatch: 'No matching A-share. Try another keyword.',
+      manualSearchFailed: 'Search failed: {message}',
+      manualDirectAdd: 'Add {code} directly',
+      manualPicked: 'Selected {code} {name}',
+      manualBack: 'Search again',
+      manualPriceHint: 'Latest price filled in — change it to your actual fill price.',
+      manualNoPrice: 'No latest price available — type the fill price.',
+      manualConfirm: 'Add to ledger',
+      manualAdding: 'Adding…',
       colCode: 'Code',
       colName: 'Name',
       colScore: 'Score',
       colPrice: 'Price',
+      colOpen: 'Open',
+      colChangePct: 'Change',
       colTrial: 'Trial',
       colAdd: 'Add',
       colReduce: 'Trim',
@@ -632,9 +664,17 @@ window.__ModuleLoader__.load({
           value: summary.count === undefined ? t('unsupported') : t('countValue', { n: summary.count }),
         },
       ]
+      // 同样按列对齐：代码/名称/清仓时间靠左，价格与数量列靠右。
       const header = [
-        t('colCode'), t('colName'), t('colCost'), t('colClosePrice'), t('colQty'),
-        t('colRealized'), t('colRealizedPct'), t('colHoldDays'), t('colClosedAt'),
+        { key: 'code', label: t('colCode'), align: 'left' },
+        { key: 'name', label: t('colName'), align: 'left' },
+        { key: 'cost', label: t('colCost') },
+        { key: 'close', label: t('colClosePrice') },
+        { key: 'qty', label: t('colQty') },
+        { key: 'pnl', label: t('colRealized') },
+        { key: 'pct', label: t('colRealizedPct') },
+        { key: 'days', label: t('colHoldDays') },
+        { key: 'closed', label: t('colClosedAt'), align: 'left' },
       ]
       return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 12 } }, [
         h('label', {
@@ -662,7 +702,10 @@ window.__ModuleLoader__.load({
         h('div', { key: 'cards', style: { display: 'flex', gap: '18px 32px', flexWrap: 'wrap' } },
           cards.map((card) => h(Metric, { key: card.key, label: card.label, value: card.value, color: card.color }))),
         h('table', { key: 'table', style: tableStyle }, [
-          h('thead', { key: 'head' }, h('tr', null, header.map((label) => h('th', { key: label, style: headCell('left') }, label)))),
+          h('thead', { key: 'head' }, h('tr', null, header.map((column) => h('th', {
+            key: column.key,
+            style: headCell(column.align),
+          }, column.label)))),
           h('tbody', { key: 'body' }, closed.map((row) => h('tr', { key: `${row.code}-${row.closed_at}` }, [
             h('td', { key: 'code', style: cell('left') }, row.code),
             h('td', { key: 'name', style: cell('left') }, row.name || '—'),
@@ -732,11 +775,13 @@ window.__ModuleLoader__.load({
         h('th', { key: 'name', style: headCell('left') }, t('colName')),
         h('th', { key: 'score', style: headCell() }, t('colScore')),
         h('th', { key: 'price', style: headCell() }, t('colPrice')),
+        h('th', { key: 'open', style: headCell() }, t('colOpen')),
+        h('th', { key: 'change', style: headCell() }, t('colChangePct')),
         h('th', { key: 'trial', style: headCell() }, t('colTrial')),
         h('th', { key: 'add', style: headCell() }, t('colAdd')),
         h('th', { key: 'reduce', style: headCell() }, t('colReduce')),
         h('th', { key: 'stop', style: headCell() }, t('colStop')),
-        h('th', { key: 'advice', style: headCell() }, t('colAdvice')),
+        h('th', { key: 'advice', style: headCell('center') }, t('colAdvice')),
         h('th', { key: 'status', style: headCell('left') }, t('colStatus')),
         h('th', { key: 'addPos', style: { ...headCell('right'), width: 56 } }, ''),
       ])
@@ -746,7 +791,7 @@ window.__ModuleLoader__.load({
         h('td', { key: 'name', style: cell('left') }, t('unsupported')),
         h('td', { key: 'score', style: cell() }, t('unsupported')),
         h('td', { key: 'price', style: { ...cell(), color: palette.warn } }, t('unconfigured')),
-        ...['trial', 'add', 'reduce', 'stop'].map((key) =>
+        ...['open', 'change', 'trial', 'add', 'reduce', 'stop'].map((key) =>
           h('td', { key, style: { ...cell(), color: palette.warn } }, t('unconfigured'))),
         h('td', { key: 'advice', style: { ...cell(), color: palette.warn } }, t('unconfigured')),
         h('td', { key: 'status', style: cell('left') }, t('unsupported')),
@@ -792,15 +837,21 @@ window.__ModuleLoader__.load({
           h('td', { key: 'code', style: { ...cell('left'), fontWeight: held ? 600 : 400 } }, row.code),
           h('td', { key: 'name', style: cell('left') }, row.name || '—'),
           h('td', { key: 'score', style: { ...cell(), fontWeight: 600 } }, asNumber(row.score) === null ? '—' : String(row.score)),
-          h('td', { key: 'price', style: { ...cell(), color: toneOf(row.change_pct) } }, currency(row.price)),
+          h('td', { key: 'price', style: cell() }, currency(row.price)),
+          h('td', { key: 'open', style: { ...cell(), color: palette.secondary } }, currency(row.open)),
+          h('td', { key: 'change', style: { ...cell(), color: toneOf(row.change_pct) } }, percent(row.change_pct)),
           h('td', { key: 'trial', style: { ...cell(), color: palette.secondary } }, currency(levels.trial)),
           h('td', { key: 'add', style: { ...cell(), color: palette.secondary } }, currency(levels.add1)),
           h('td', { key: 'reduce', style: { ...cell(), color: palette.secondary } }, currency(levels.reduce)),
           h('td', { key: 'stop', style: { ...cell(), color: palette.warn } }, currency(levels.stop)),
-          h('td', { key: 'advice', style: cell() }, h('div', { style: { display: 'flex', flexDirection: 'column', gap: 3 } },
-            h(AdviceBadge, { t, action: row.action }),
-            row.trigger ? h('div', { style: { fontSize: 11, lineHeight: 1.45, color: palette.secondary } }, row.trigger) : null,
-          )),
+          // 建议列只留一枚徽标：完整触发条件放进 title，悬停能看，列宽不再被长句撑开。
+          h('td', {
+            key: 'advice',
+            style: { ...cell('center'), padding: '9px 8px' },
+            title: row.trigger || undefined,
+          }, h('span', {
+            style: { display: 'flex', justifyContent: 'center' },
+          }, h(AdviceBadge, { t, action: row.action, compact: true }))),
           h('td', {
             key: 'status',
             style: { ...cell('left'), color: held ? toneOf(row.held_pnl_pct) : palette.secondary },
@@ -910,9 +961,20 @@ window.__ModuleLoader__.load({
       const { t, data, onClose, onAdd, onReduce, onEdit, picked, onPick, verdicts } = props
       const positions = Array.isArray(data.positions) ? data.positions : []
       const totals = data.totals ?? {}
+      // 表头逐列对齐：代码/名称靠左，数字列靠右，和 tbody 里的 cell() 用同一套对齐。
       const header = [
-        t('colCode'), t('colName'), t('colQty'), t('colCost'), t('colLast'),
-        t('colPnl'), t('colPnlPct'), t('colTPnl'), t('colStopPrice'), t('colStopDist'), t('colAdvice'), t('colAction'),
+        { key: 'code', label: t('colCode'), align: 'left' },
+        { key: 'name', label: t('colName'), align: 'left' },
+        { key: 'qty', label: t('colQty') },
+        { key: 'cost', label: t('colCost') },
+        { key: 'last', label: t('colLast') },
+        { key: 'pnl', label: t('colPnl') },
+        { key: 'pct', label: t('colPnlPct') },
+        { key: 'tpnl', label: t('colTPnl') },
+        { key: 'stop', label: t('colStopPrice') },
+        { key: 'dist', label: t('colStopDist') },
+        { key: 'advice', label: t('colAdvice') },
+        { key: 'action', label: t('colAction') },
       ]
       const cells = (row) => [
         h('td', { key: 'code', style: cellStyle('left') }, row.code),
@@ -976,10 +1038,10 @@ window.__ModuleLoader__.load({
           key: 'table',
           style: { width: '100%', borderCollapse: 'collapse', fontSize: 13, tableLayout: 'auto' },
         }, [
-          h('thead', { key: 'head' }, h('tr', null, header.map((label) => h('th', {
-            key: label,
+          h('thead', { key: 'head' }, h('tr', null, header.map((column) => h('th', {
+            key: column.key,
             style: {
-              textAlign: 'left',
+              textAlign: column.align ?? 'right',
               padding: '6px 10px 8px',
               fontSize: 11,
               fontWeight: 500,
@@ -987,7 +1049,7 @@ window.__ModuleLoader__.load({
               borderBottom: `1px solid ${palette.border}`,
               whiteSpace: 'nowrap',
             },
-          }, label)))),
+          }, column.label)))),
           h('tbody', { key: 'body' }, positions.map((row) => {
             const pickedStyle = picked === row.code
               ? {
@@ -1624,6 +1686,262 @@ window.__ModuleLoader__.load({
       ]))
     }
 
+    /**
+     * Manual add: search a stock by code / name / pinyin initials, then record
+     * the fill price and share count. The selected row's latest quote is
+     * pre-filled (when the Host can read it) but never trusted — the price the
+     * user confirms is what gets written, through the same `open` route as the
+     * recommendation "+" button.
+     */
+    function ManualAddDialog(props) {
+      const { t, onCancel, onConfirm } = props
+      const [query, setQuery] = React.useState('')
+      const [picked, setPicked] = React.useState(null)
+      const [lookup, setLookup] = React.useState({ status: 'idle', items: [], error: null })
+      const [price, setPrice] = React.useState('')
+      const [quantity, setQuantity] = React.useState('')
+      const [busy, setBusy] = React.useState(false)
+      const [error, setError] = React.useState(null)
+      const searchToken = React.useRef(0)
+
+      const trimmed = query.trim()
+      const directCode = /^\d{6}$/.test(trimmed) ? trimmed : null
+
+      // One debounced search per keystroke; a late response from an older term
+      // is dropped by token instead of overwriting the newer list.
+      React.useEffect(() => {
+        if (picked !== null) return undefined
+        if (trimmed === '') {
+          setLookup({ status: 'idle', items: [], error: null })
+          return undefined
+        }
+        const token = ++searchToken.current
+        setLookup({ status: 'searching', items: [], error: null })
+        const timer = setTimeout(() => {
+          request('search', { query: trimmed })
+            .then((value) => {
+              if (searchToken.current !== token) return
+              setLookup({ status: 'ready', items: Array.isArray(value?.items) ? value.items : [], error: null })
+            })
+            .catch((failure) => {
+              if (searchToken.current !== token) return
+              setLookup({ status: 'error', items: [], error: failure?.message ?? String(failure) })
+            })
+        }, 300)
+        return () => clearTimeout(timer)
+      }, [trimmed, picked])
+
+      const choose = async (item) => {
+        setPicked({ code: item.code, name: item.name ?? null, price: null })
+        setPrice('')
+        setQuantity('')
+        setError(null)
+        try {
+          const value = await request('search', { code: item.code })
+          const quote = Array.isArray(value?.items) ? value.items[0] : null
+          if (!quote) return
+          setPicked({ code: item.code, name: quote.name ?? item.name ?? null, price: quote.price ?? null })
+          if (Number.isFinite(quote.price) && quote.price > 0) setPrice(String(quote.price))
+        } catch {
+          // A live latest price is a convenience, never a requirement.
+        }
+      }
+
+      const back = () => {
+        setPicked(null)
+        setError(null)
+      }
+
+      const submit = async (event) => {
+        if (event?.preventDefault) event.preventDefault()
+        if (picked === null) return
+        const value = Number(price)
+        if (!Number.isFinite(value) || value <= 0) {
+          setError(t('invalidPrice'))
+          return
+        }
+        const shares = Number(quantity)
+        if (!Number.isInteger(shares) || shares <= 0) {
+          setError(t('invalidQuantity'))
+          return
+        }
+        setBusy(true)
+        setError(null)
+        try {
+          await onConfirm({ code: picked.code, name: picked.name ?? undefined, price: value, quantity: shares })
+        } catch (failure) {
+          setError(failure?.message ?? String(failure))
+          setBusy(false)
+        }
+      }
+
+      const inputStyle = {
+        width: '100%',
+        boxSizing: 'border-box',
+        padding: '7px 10px',
+        fontSize: 13,
+        color: palette.label,
+        background: palette.layer,
+        border: `1px solid ${palette.borderStrong}`,
+        borderRadius: 6,
+        outline: 'none',
+      }
+
+      const pickRow = (item) => h('button', {
+        key: `pick-${item.code}-${item.direct === true ? 'direct' : 'hit'}`,
+        type: 'button',
+        onClick: () => choose(item),
+        style: {
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          padding: '6px 8px',
+          borderRadius: 6,
+          border: `1px solid ${palette.border}`,
+          background: 'transparent',
+          color: palette.label,
+          cursor: 'pointer',
+          textAlign: 'left',
+          fontSize: 13,
+        },
+      }, [
+        h('span', {
+          key: 'code',
+          style: { color: palette.secondary, minWidth: 62, fontVariantNumeric: 'tabular-nums' },
+        }, item.code),
+        h('span', { key: 'name' }, item.direct === true
+          ? t('manualDirectAdd', { code: item.code })
+          : (item.name || '—')),
+      ])
+
+      const resultRows = () => {
+        const rows = []
+        if (lookup.status === 'searching') {
+          rows.push(h('div', { key: 'searching', style: { fontSize: 12, color: palette.secondary } }, t('manualSearching')))
+        } else if (lookup.status === 'error') {
+          rows.push(h('div', {
+            key: 'search-error',
+            role: 'alert',
+            style: { fontSize: 12, color: palette.up, lineHeight: 1.5 },
+          }, t('manualSearchFailed', { message: lookup.error })))
+        }
+        const listed = lookup.status === 'ready' ? lookup.items : []
+        // A six-digit term is always addable even when the endpoint is down or
+        // returns nothing: the ledger only needs the code.
+        if (directCode !== null && !listed.some((item) => item.code === directCode)) {
+          rows.push(pickRow({ code: directCode, direct: true }))
+        }
+        for (const item of listed) rows.push(pickRow(item))
+        if (lookup.status === 'ready' && listed.length === 0 && directCode === null) {
+          rows.push(h('div', { key: 'no-match', style: { fontSize: 12, color: palette.secondary } }, t('manualNoMatch')))
+        }
+        return rows
+      }
+
+      return h('div', {
+        style: {
+          position: 'fixed',
+          inset: 0,
+          zIndex: 60,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: 'color-mix(in srgb, var(--dsw-alias-bg-overlay) 70%, transparent)',
+        },
+      }, h('form', {
+        onSubmit: submit,
+        style: {
+          width: 380,
+          padding: '18px 20px',
+          borderRadius: 10,
+          border: `1px solid ${palette.borderStrong}`,
+          background: palette.layer2,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 10,
+          color: palette.label,
+        },
+      }, [
+        h('div', { key: 'title', style: { fontSize: 14, fontWeight: 600 } }, t('manualAddTitle')),
+        picked === null
+          ? h('div', { key: 'search', style: { display: 'flex', flexDirection: 'column', gap: 8 } }, [
+            h('p', {
+              key: 'hint',
+              style: { margin: 0, fontSize: 12, color: palette.secondary, lineHeight: 1.6 },
+            }, t('manualSearchHint')),
+            h('input', {
+              key: 'query',
+              type: 'text',
+              autoFocus: true,
+              value: query,
+              placeholder: t('manualSearchPlaceholder'),
+              onChange: (event) => setQuery(event.target.value),
+              style: inputStyle,
+            }),
+            h('div', {
+              key: 'results',
+              style: { display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 240, overflow: 'auto' },
+            }, resultRows()),
+          ])
+          : h('div', { key: 'fill', style: { display: 'flex', flexDirection: 'column', gap: 8 } }, [
+            h('div', {
+              key: 'picked',
+              style: { fontSize: 13, color: palette.label, fontWeight: 600 },
+            }, t('manualPicked', { code: picked.code, name: picked.name ?? '' })),
+            h('p', {
+              key: 'price-hint',
+              style: { margin: 0, fontSize: 12, color: palette.secondary, lineHeight: 1.6 },
+            }, picked.price === null ? t('manualNoPrice') : t('manualPriceHint')),
+            h('label', { key: 'priceLabel', style: { fontSize: 12, color: palette.secondary } }, t('buyPrice')),
+            h('input', {
+              key: 'price',
+              type: 'text',
+              inputMode: 'decimal',
+              autoFocus: true,
+              value: price,
+              onChange: (event) => setPrice(event.target.value),
+              style: inputStyle,
+            }),
+            h('label', { key: 'qtyLabel', style: { fontSize: 12, color: palette.secondary } }, t('qtyShares')),
+            h('input', {
+              key: 'quantity',
+              type: 'text',
+              inputMode: 'numeric',
+              value: quantity,
+              onChange: (event) => setQuantity(event.target.value),
+              style: inputStyle,
+            }),
+          ]),
+        error ? h('p', {
+          key: 'error',
+          role: 'alert',
+          style: { margin: 0, fontSize: 12, color: palette.up, lineHeight: 1.5 },
+        }, error) : null,
+        h('div', { key: 'actions', style: { display: 'flex', justifyContent: 'flex-end', gap: 8, paddingTop: 4 } }, [
+          picked !== null ? h('button', {
+            key: 'back',
+            type: 'button',
+            onClick: back,
+            style: buttonStyle('ghost'),
+            disabled: busy,
+          }, t('manualBack')) : null,
+          h('button', {
+            key: 'cancel',
+            type: 'button',
+            onClick: onCancel,
+            style: buttonStyle('ghost'),
+            disabled: busy,
+          }, t('cancel')),
+          picked !== null ? h('button', {
+            key: 'ok',
+            type: 'submit',
+            style: buttonStyle('primary'),
+            disabled: busy,
+          }, busy ? t('manualAdding') : t('manualConfirm')) : null,
+        ]),
+      ]))
+    }
+
 
     /**
      * The market read, printed in the order the brief asks for: the verdict
@@ -1655,8 +1973,14 @@ window.__ModuleLoader__.load({
         h('div', { key: 'caption', style: { fontSize: 11, color: palette.secondary } }, title),
         h('table', { key: 'table', style: tableStyle }, [
           h('thead', { key: 'head' }, h('tr', null, [
-            t('colName'), t('colPrice'), t('colPnlPct'), t('colMa'), t('colAbove'), t('colAlign'), t('colFromHigh'),
-          ].map((label) => h('th', { key: label, style: headCell('left') }, label)))),
+            { key: 'name', label: t('colName'), align: 'left' },
+            { key: 'price', label: t('colPrice') },
+            { key: 'chg', label: t('colPnlPct') },
+            { key: 'ma', label: t('colMa') },
+            { key: 'above', label: t('colAbove') },
+            { key: 'align', label: t('colAlign'), align: 'left' },
+            { key: 'high', label: t('colFromHigh') },
+          ].map((column) => h('th', { key: column.key, style: headCell(column.align) }, column.label)))),
           h('tbody', { key: 'body' }, rows.map((row) => h('tr', { key: row.code }, [
             h('td', { key: 'name', style: cell('left') }, row.name || row.code),
             h('td', { key: 'price', style: cell() }, currency(row.price)),
@@ -1762,6 +2086,7 @@ window.__ModuleLoader__.load({
       const [tab, setTab] = React.useState('market')
       const [target, setTarget] = React.useState(null)
       const [adding, setAdding] = React.useState(null)
+      const [manual, setManual] = React.useState(false)
       const [ticket, setTicket] = React.useState(null)
       const [selected, setSelected] = React.useState(null)
       const selectedRef = React.useRef(null)
@@ -1893,6 +2218,15 @@ window.__ModuleLoader__.load({
         scan.reload()
       }
 
+      // Manual add: the search+price dialog's confirm lands here, and writes
+      // through the same `open` route as the recommendation row's "+".
+      const addManualPosition = async ({ code, name, price, quantity }) => {
+        await request('open', { code, name, price, quantity })
+        setManual(false)
+        positions.reload()
+        scan.reload()
+      }
+
       const openTicket = (mode, position) => setTicket({ mode, position })
 
       const submitTicket = async ({ price, quantity }) => {
@@ -1987,7 +2321,12 @@ window.__ModuleLoader__.load({
         }
         if (tab === 'positions') {
           if ((current.data.positions ?? []).length === 0) {
-            return h(Notice, { t, title: t('emptyPositions'), body: '' })
+            return h(Notice, {
+              t,
+              title: t('emptyPositions'),
+              body: '',
+              action: { label: t('manualAdd'), onClick: () => setManual(true) },
+            })
           }
           return h('div', {
             key: 'positions-layout',
@@ -2084,6 +2423,12 @@ window.__ModuleLoader__.load({
               style: { ...buttonStyle('ghost'), opacity: busy ? 0.6 : 1 },
             }, busy ? t('refreshing') : t('refresh')),
             tab === 'recommend' ? heldToggle(t, excludeHeld, toggleHeld) : null,
+            tab === 'positions' ? h('button', {
+              key: 'manual-add',
+              type: 'button',
+              onClick: () => setManual(true),
+              style: buttonStyle('primary'),
+            }, t('manualAdd')) : null,
             h('span', {
               key: 'stamp',
               style: { fontSize: 12, color: palette.secondary, whiteSpace: 'nowrap' },
@@ -2100,6 +2445,12 @@ window.__ModuleLoader__.load({
           row: adding,
           onCancel: () => setAdding(null),
           onConfirm: addPosition,
+        }) : null,
+        manual ? h(ManualAddDialog, {
+          key: 'manual-add-dialog',
+          t,
+          onCancel: () => setManual(false),
+          onConfirm: addManualPosition,
         }) : null,
         ticket ? h(ShareDialog, {
           // Keyed by mode and code: switching from 减仓 to 编辑 must mount a new

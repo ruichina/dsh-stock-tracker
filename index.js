@@ -35,6 +35,7 @@ import {
   stopPrice,
 } from './lib/ledger.js'
 import { fetchQuote } from './lib/quotes.js'
+import { searchStocks } from './lib/search.js'
 import { normalizeHorizon, reviewScanHistory } from './lib/review-store.js'
 import { marketSnapshot } from './lib/market.js'
 import {
@@ -1042,6 +1043,7 @@ export function apply(ctx, config) {
                 score: candidate.score_total,
                 dims: candidate.scores,
                 price: candidate.price,
+                open: candidate.open,
                 change_pct: candidate.change_pct,
                 levels: candidate.levels,
                 level_anchors: candidate.level_anchors,
@@ -1104,6 +1106,43 @@ export function apply(ctx, config) {
           return jsonResponse({
             ok: false,
             error: { code: error?.code ?? 'ANALYZE_FAILED', message: error?.message ?? String(error) },
+          })
+        }
+      },
+    }))
+
+    // Stock lookup for the page's manual-add dialog. Without `code` it answers a
+    // free-text query (code / name / pinyin initials) from Tencent's suggestion
+    // endpoint; with `code` it returns that stock's latest quote so the dialog
+    // can prefill the fill price. A failed quote is not an error: the page then
+    // simply lets the user type the price.
+    disposers.push(registry.register({
+      path: `${API_PREFIX}/search`,
+      methods: ['POST'],
+      requestBody: 'buffered',
+      fetch: async (request) => {
+        try {
+          const body = await readJsonBody(request)
+          const rawCode = typeof body?.code === 'string' ? body.code.trim() : ''
+          if (rawCode !== '') {
+            const code = normalizeCode(rawCode)
+            let name = null
+            let price = null
+            try {
+              const quote = await fetchQuote(code)
+              name = quote.name
+              price = quote.price
+            } catch {
+              // Offline quote: keep the row, let the dialog ask for the price.
+            }
+            return jsonResponse({ ok: true, value: { items: [{ code, name, price }] } })
+          }
+          const items = await searchStocks(body?.query)
+          return jsonResponse({ ok: true, value: { items } })
+        } catch (error) {
+          return jsonResponse({
+            ok: false,
+            error: { code: error?.code ?? 'SEARCH_FAILED', message: error?.message ?? String(error) },
           })
         }
       },

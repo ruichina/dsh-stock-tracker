@@ -136,6 +136,14 @@ function stubFetch(url) {
     ]
     return reply(base)
   }
+  if (text.includes('MoneyFlow.ssl_qsfx_lscjfb')) {
+    // Sina answers newest-first: 2026-12-03 is 3e8 super + 1e8 large = 4e8 main.
+    return reply([
+      { opendate: '2026-12-03', trade: '10.9', netamount: '600000000', r0_net: '300000000', r1_net: '100000000', r2_net: '100000000', r3_net: '100000000' },
+      { opendate: '2026-12-02', trade: '10.6', netamount: '300000000', r0_net: '200000000', r1_net: '50000000', r2_net: '30000000', r3_net: '20000000' },
+      { opendate: '2026-12-01', trade: '10.3', netamount: '200000000', r0_net: '100000000', r1_net: '50000000', r2_net: '30000000', r3_net: '20000000' },
+    ])
+  }
   if (text.includes('kline/get')) {
     const bars = Array.from({ length: 70 }, (_, i) => {
       const close = 10 + i * 0.1
@@ -209,6 +217,15 @@ check('each candidate carries five 0-2 dimension scores and a 0-10 total', () =>
   }
   const scores = result.candidates.map((candidate) => candidate.score_total)
   assert.deepEqual(scores, [...scores].sort((a, b) => b - a))
+})
+
+check('capital comes from the free Sina flow endpoint, not a blocked one', () => {
+  // With the Sina stub in place the capital dimension must see real 主力净流入,
+  // and no enrichment warning may report 资金流接口不可用.
+  for (const candidate of result.candidates) {
+    assert.ok(!candidate.reasons.capital.includes('资金数据缺失'), candidate.reasons.capital)
+  }
+  assert.ok(!result.warnings.some((line) => line.includes('资金流接口不可用')), JSON.stringify(result.warnings))
 })
 
 check('each candidate explains its opportunity and its risk', () => {

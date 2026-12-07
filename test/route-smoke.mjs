@@ -50,6 +50,13 @@ const { apply } = await import('../index.js')
 
 
 function fakeResponse(url) {
+  if (url.includes('smartbox.gtimg.cn')) {
+    // The suggestion endpoint answers an ASCII line with \uXXXX escapes.
+    const line = 'v_hint="sh~600519~\\u8d35\\u5dde\\u8305\\u53f0~gzmt~GP-A'
+      + '^sz~000001~\\u5e73\\u5b89\\u94f6\\u884c~payh~GP-A'
+      + '^sh~000001~\\u4e0a\\u8bc1\\u6307\\u6570~szzs~ZS"'
+    return { ok: true, status: 200, text: () => Promise.resolve(line) }
+  }
   const body = url.includes('stock/get')
     ? { data: { f43: 1120, f57: '600519', f58: '贵州茅台', f59: 2 } }
     : url.includes('ulist.np')
@@ -91,7 +98,7 @@ assert.deepEqual(
   tools.map((tool) => tool.name).sort(),
   ['ledger_view', 'market_view', 'stock_calibrate', 'stock_close', 'stock_edit', 'stock_open', 'stock_reduce', 'stock_refresh', 'stock_review', 'stock_scan'],
 )
-assert.equal(routes.length, 13, 'every page route registers')
+assert.equal(routes.length, 14, 'every page route registers')
 const route = routes.find((item) => item.path === '/api/dsh-stock-tracker/ledger')
 assert.ok(routes.find((item) => item.path === '/api/dsh-stock-tracker/review'), 'review route is registered')
 assert.deepEqual(
@@ -253,6 +260,33 @@ try {
   assert.equal(typeof analysisPayload.value.levels.stop, 'number')
   assert.ok(analysisPayload.value.tPlan, 'analysis carries the T plan')
   assert.ok(analysisPayload.value.tPlan.buy_price < analysisPayload.value.price)
+
+  // Manual-add lookup: the query form lists A-shares only (the Shanghai
+  // Composite hit is a ZS row and must not become a holding), and the code
+  // form answers the same stock's latest quote for the price prefill.
+  const searchRoute = routes.find((item) => item.path === '/api/dsh-stock-tracker/search')
+  assert.ok(searchRoute, 'search route registers')
+  assert.deepEqual(searchRoute.methods, ['POST'])
+  const searched = await (await searchRoute.fetch(new Request('http://localhost/x', {
+    method: 'POST',
+    body: JSON.stringify({ query: 'gzmt' }),
+  }))).json()
+  assert.equal(searched.ok, true, 'search succeeds')
+  assert.deepEqual(
+    searched.value.items.map((item) => `${item.code}:${item.name}:${item.market}`),
+    ['600519:贵州茅台:sh', '000001:平安银行:sz'],
+  )
+  const quoteForAdd = await (await searchRoute.fetch(new Request('http://localhost/x', {
+    method: 'POST',
+    body: JSON.stringify({ code: '600519' }),
+  }))).json()
+  assert.equal(quoteForAdd.ok, true, 'quote lookup succeeds')
+  assert.deepEqual(quoteForAdd.value.items[0], { code: '600519', name: '贵州茅台', price: 11.2 })
+  const blankSearch = await (await searchRoute.fetch(new Request('http://localhost/x', {
+    method: 'POST',
+    body: JSON.stringify({ query: '   ' }),
+  }))).json()
+  assert.deepEqual(blankSearch.value.items, [], 'a blank query lists nothing')
 } finally {
   globalThis.fetch = realFetch
 }

@@ -1,6 +1,6 @@
 {
   "name": "dsh-stock-tracker",
-  "version": "0.25.1",
+  "version": "0.28.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/ruichina/dsh-stock-tracker.git"
@@ -9,7 +9,7 @@
   "bugs": {
     "url": "https://github.com/ruichina/dsh-stock-tracker/issues"
   },
-  "description": "DeepSeek Harness plugin for A-share: scans main-board candidates with a 16-factor cross-sectional model (trend 0.30 / capital 0.25 / performance 0.20 / catalyst 0.15 / global 0.10, veto and penalty rules, open / wait / weak tiers with trigger prices), keeps a local ledger at ~/.dsh/stock-tracker/ledger.json (stock_open, stock_refresh, stock_reduce, stock_edit, stock_close, ledger_view), calibrates factor weights by Rank IC (stock_calibrate) and reviews the hit rate of past calls (stock_review). pnl, levels, sizing and every score are computed on the Host; the quote credential stays in Host settings. Sidebar panel with recommendations, holdings and closed trades.",
+  "description": "DeepSeek Harness plugin for A-share: scans main-board candidates with a 16-factor cross-sectional model (trend 0.30 / capital 0.25 / performance 0.20 / catalyst 0.15 / global 0.10, veto and penalty rules, open / wait / weak tiers with trigger prices), keeps a local ledger at ~/.dsh/stock-tracker/ledger.json (stock_open, stock_refresh, stock_reduce, stock_edit, stock_close, ledger_view), calibrates factor weights by Rank IC (stock_calibrate) and reviews the hit rate of past calls (stock_review). pnl, levels, sizing and every score are computed on the Host; the quote credential stays in Host settings. Holdings can also be added by hand in the panel: type a 6-digit code, a stock name or pinyin initials and pick from the live lookup. Sidebar panel with recommendations, holdings and closed trades.",
   "type": "module",
   "main": "index.js",
   "icon": "./icon.svg",
@@ -55,7 +55,7 @@
     }
   },
   "scripts": {
-    "test": "node test/smoke.mjs && node test/levels-smoke.mjs && node test/signals-smoke.mjs && node test/factors-smoke.mjs && node test/fundamentals-smoke.mjs && node test/cache-smoke.mjs && node test/scan-smoke.mjs && node test/analyze-smoke.mjs && node test/market-smoke.mjs && node test/route-smoke.mjs && node test/reco-smoke.mjs && node test/review-smoke.mjs && node test/client-smoke.mjs",
+    "test": "node test/smoke.mjs && node test/levels-smoke.mjs && node test/signals-smoke.mjs && node test/factors-smoke.mjs && node test/fundamentals-smoke.mjs && node test/cache-smoke.mjs && node test/scan-smoke.mjs && node test/analyze-smoke.mjs && node test/market-smoke.mjs && node test/route-smoke.mjs && node test/search-smoke.mjs && node test/reco-smoke.mjs && node test/review-smoke.mjs && node test/client-smoke.mjs",
     "prepublishOnly": "npm test"
   },
   "dsh": {
