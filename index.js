@@ -47,7 +47,7 @@ import {
 } from './lib/settings.js'
 import { calibrateFromUniverse, scan } from './lib/scan.js'
 import { factorsPath, saveCalibration } from './lib/factor-store.js'
-import { analyzeStock } from './lib/analyze.js'
+import { analyzeStock, positionPlan } from './lib/analyze.js'
 
 export { Config }
 
@@ -581,9 +581,9 @@ export function apply(ctx, config) {
         '扫描 A 股主板候选并给出服务端评分，只返回主板股票。'
         + 'market 固定为 main_board：实现在内部只保留沪深主板（600/601/603/605、000/001/002/003），'
         + '创业板 300/301 与科创板 688/689 由服务端代码过滤，调用方不需要也不应该自己再筛一遍。'
-        + '打分全部在服务端完成：趋势 0.30、资金 0.25、业绩 0.20、催化 0.15、外盘 0.10 加权后折算成 0–10 的 score_total；一票否决与扣分：外盘弱势（0 分）扣 1 分，近 30 天有减持/问询/解禁公告时评分封顶 5 分；催化分级：回购、业绩预告（预增/预盈/扭亏/业绩快报）记满分，普通公告与互动易回复最多 1 分；分档：≥8 且资金 ≥1、外盘不为 0 才是建仓，6.5–7.9 是观察待回踩（每条都给出明确的试仓价触发条件），5–6.4 是弱观察（不挂买单），低于 5 分直接剔除、不进列表；分维度由横截面因子模型算得（16 个因子：MAD 去极值、行业与市值中性化、Z-score 后合成）；业绩维度在增速之外还叠加候选池内的 PE/PB 分位并对扣非率偏低的利润打折；'
+        + '打分全部在服务端完成，且是绝对口径：趋势 0.30、资金 0.25、业绩 0.20、催化 0.15、外盘 0.10 五个维度各按固定规则打 0–2 分（资金看主力净流入占成交额、趋势看收盘与 MA5/MA20 排列、业绩看营收/净利同比与 ROE），加权后 ×5 得 0–10 的 score_total；横截面因子（16 个：MAD 去极值、行业与市值中性化、Z-score 后合成）只在 ±0.5 内做微调，并在 penalties 里写明，因此同一只票跨日跨池可比；一票否决与扣分：外盘弱势（0 分）扣 1 分，近 30 天有减持/问询/解禁公告时评分封顶 5 分；催化分级：回购、业绩预告（预增/预盈/扭亏/业绩快报）记满分，普通公告与互动易回复最多 1 分；分档：≥8 且资金 ≥1、外盘不为 0 才是建仓，6.5–7.9 是观察待回踩（每条都给出明确的试仓价触发条件），5–6.4 是弱观察（不挂买单），低于 5 分直接剔除、不进列表；业绩维度在增速之外还叠加候选池内的 PE/PB 分位并对扣非率偏低的利润打折；'
         + 'scores/reasons 是折回来的资金、趋势、催化、业绩、外盘五个 0–2 分维度，每一项都带理由；'
-        + '每条候选还带 composite_z、evidence（各维度原始因子值）、events（近 30 天公告的正负面事件）、'
+        + '每条候选还带 composite_z 与 relative_heat（当日池内相对热度百分位，仅供参考、不参与定分）、evidence（各维度原始因子值）、events（近 30 天公告的正负面事件）、'
         + 'levels（试仓/加仓/减仓/止损价位，锚在 MA5/MA10/MA20、20 日平台高低点与 2×ATR 上）与 level_anchors（每个价位的锚定依据）、trigger（该档位的触发条件）、penalties（扣分与封顶说明）、sizing（该档位的仓位建议，试仓比例/加仓上限/单票封顶）、atr_pct 与 distance_note（现价距试仓价的距离提示）、detail.opportunity 与 detail.risk，以及是否命中持仓；'
         + '因子权重来自 stock_calibrate 的 Rank IC/ICIR 校准（factor_weights.source 标明 calibrated/equal/stale），'
         + '行情凭证只存在本机设置里，不会出现在参数或返回值中。'
@@ -714,10 +714,13 @@ export function apply(ctx, config) {
       name: 'stock_review',
       description:
         '复盘：把历史上「建仓档」的推荐按前向收益统计一遍，看评分模型到底准不准。'
-        + '每次 stock_scan 跑完都会把 tier = open 的候选留痕（代码、日期、评分、建议试仓价、止损价、行业），'
+        + '每次 stock_scan 跑完都会把 tier = open 的候选留痕（代码、日期、评分、池内相对热度、建议试仓价、止损价、行业），'
         + '这份记录只记建仓档——弱观察档写着「不挂买单」，不该算进胜率。'
-        + '这里按每分钟行情对的日线回看 horizon 个交易日，给出每条的 forward_pct 与整体命中率、平均收益、盈亏比。'
-        + '没有留痕记录时返回 count 0，不会凭猜测给数字。',
+        + '这里回看 horizon 个交易日，给出每条的 forward_pct，并与沪深300 同期涨跌对照得到 excess_pct（超额收益）；'
+        + 'summary 里有命中率及其 Wilson 95% 区间、平均收益、盈亏比、平均超额与超额胜率、'
+        + 'by_bucket（≥8 / 7–8 / 6.5–7 / <6.5 四段的平均前向收益，用来检查分数是否单调）与 '
+        + 'multi_horizon（5/10/20 日三个周期的样本数、平均收益、胜率）；'
+        + '对照基准取不到时相应字段为 null，不会编数字。没有留痕记录时返回 count 0。',
       parameters: {
         horizon: {
           type: 'integer',
@@ -949,6 +952,56 @@ export function apply(ctx, config) {
       },
     }))
 
+
+    // Per-position price plan for the positions table: 建仓价 / 加仓价 / 清仓价.
+    // One quote + daily bars per code, at most four in flight, so a 20-stock
+    // ledger does not burst the upstream endpoints. The plan itself is cached
+    // for a few minutes inside lib/analyze.js.
+    disposers.push(registry.register({
+      path: `${API_PREFIX}/positions/levels`,
+      methods: ['POST'],
+      requestBody: 'buffered',
+      fetch: async (request) => {
+        try {
+          const body = await readJsonBody(request)
+          const requested = Array.isArray(body?.codes) ? body.codes : []
+          const codes = []
+          for (const raw of requested) {
+            try {
+              const code = normalizeCode(raw)
+              if (!codes.includes(code)) codes.push(code)
+            } catch {
+              // A malformed code is skipped: the caller sends the ledger list.
+            }
+          }
+          const snapshot = await ledger.view()
+          const positions = new Map(snapshot.positions.map((position) => [position.code, position]))
+          const settings = resolveSettings(config)
+          const items = {}
+          const queue = codes.slice(0, 40)
+          const workers = Array.from({ length: Math.min(4, queue.length) }, async () => {
+            while (queue.length > 0) {
+              const code = queue.shift()
+              try {
+                items[code] = await positionPlan(code, {
+                  cost: positions.get(code)?.price,
+                  timeoutMs: settings.timeoutMs,
+                })
+              } catch (error) {
+                items[code] = { code, error: error?.message ?? String(error) }
+              }
+            }
+          })
+          await Promise.all(workers)
+          return jsonResponse({ ok: true, value: { items } })
+        } catch (error) {
+          return jsonResponse({
+            ok: false,
+            error: { code: error?.code ?? 'LEVELS_FAILED', message: error?.message ?? String(error) },
+          })
+        }
+      },
+    }))
 
     // Rank IC calibration: samples the live universe and rewrites factors.json.
     // The token, if any, stays on this machine — the response only carries weights.

@@ -99,7 +99,7 @@ assert.deepEqual(
   tools.map((tool) => tool.name).sort(),
   ['ledger_view', 'market_view', 'stock_calibrate', 'stock_close', 'stock_edit', 'stock_open', 'stock_reduce', 'stock_refresh', 'stock_remove', 'stock_review', 'stock_scan'],
 )
-assert.equal(routes.length, 15, 'every page route registers')
+assert.equal(routes.length, 16, 'every page route registers')
 assert.ok(routes.find((item) => item.path === '/api/dsh-stock-tracker/remove'), 'remove route is registered')
 const route = routes.find((item) => item.path === '/api/dsh-stock-tracker/ledger')
 assert.ok(routes.find((item) => item.path === '/api/dsh-stock-tracker/review'), 'review route is registered')
@@ -142,6 +142,26 @@ const after = await (await route.fetch(new Request('http://localhost/x', { metho
 assert.equal(after.value.count, 1)
 assert.equal(after.value.positions[0].pnl, 11300)
 assert.equal(after.value.totals.pnl_pct, 7.53)
+
+// /positions/levels answers one plan per code: 建仓 / 加仓 / 清仓 价位.
+const levelsRoute = routes.find((item) => item.path === '/api/dsh-stock-tracker/positions/levels')
+assert.ok(levelsRoute, 'positions/levels route registers')
+const levelsResponse = await levelsRoute.fetch(new Request('http://localhost/api/dsh-stock-tracker/positions/levels', {
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ codes: ['600519', '600519', 'bad'] }),
+}))
+const levelsPayload = await levelsResponse.json()
+assert.equal(levelsPayload.ok, true)
+const plan = levelsPayload.value.items['600519']
+assert.ok(plan, 'the held code gets a plan')
+assert.ok(plan.price > 0 && plan.trial > 0 && plan.add1 > 0 && plan.clear_price > 0)
+assert.ok(plan.trial < plan.price, '建仓价 sits below the current price')
+assert.ok(plan.add1 < plan.trial, '加仓价 sits below the 建仓价')
+assert.equal(plan.cost_stop, 1395, '成本 × 0.93 是硬止损')
+assert.ok(plan.clear_price >= plan.structure_stop, '清仓价不弱于结构止损')
+assert.ok(plan.clear_price >= plan.cost_stop, '清仓价不弱于成本硬止损')
+assert.equal(Object.keys(levelsPayload.value.items).length, 1, 'duplicate and malformed codes collapse')
 
 // /close and /history must agree with the tool, and /scan must report an
 // unconfigured quote source instead of inventing prices.

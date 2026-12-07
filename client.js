@@ -145,6 +145,15 @@ window.__ModuleLoader__.load({
       colPnlPct: '盈亏率',
       colStopPrice: '止损价',
       colStopDist: '距止损',
+      colEntryPrice: '建仓价',
+      colAddLevel: '加仓价',
+      colClearPrice: '清仓价',
+      colClearDist: '距清仓',
+      levelsLoading: '价位计算中…',
+      levelsFailed: '价位不可用（行情接口暂时失败），稍后刷新再试。',
+      levelTrialHint: '建仓价 = 回踩均线支撑的试仓价：清仓后重新上车按这个价',
+      levelAddHint: '加仓价 = 回踩试仓价不破后的加仓档',
+      levelClearHint: '清仓价 = 结构止损与成本×0.93 取较高者，跌破即清仓',
       colAction: '操作',
       colTPnl: '已做T盈亏',
       addShares: '加仓',
@@ -333,6 +342,15 @@ window.__ModuleLoader__.load({
       colPnlPct: 'P&L %',
       colStopPrice: 'Stop',
       colStopDist: 'To stop',
+      colEntryPrice: 'Entry',
+      colAddLevel: 'Add at',
+      colClearPrice: 'Exit at',
+      colClearDist: 'To exit',
+      levelsLoading: 'Pricing…',
+      levelsFailed: 'Levels unavailable (quote endpoint failed). Refresh to retry.',
+      levelTrialHint: 'Entry = pullback to the moving-average support; buy back here after an exit',
+      levelAddHint: 'Add level = the deeper rung used once the entry holds',
+      levelClearHint: 'Exit = the higher of the structure stop and cost × 0.93; exit when it breaks',
       colAction: 'Action',
       colTPnl: 'T P&L',
       addShares: 'Add',
@@ -984,11 +1002,64 @@ window.__ModuleLoader__.load({
         { key: 'pnl', label: t('colPnl') },
         { key: 'pct', label: t('colPnlPct') },
         { key: 'tpnl', label: t('colTPnl') },
-        { key: 'stop', label: t('colStopPrice') },
-        { key: 'dist', label: t('colStopDist') },
+        { key: 'trial', label: t('colEntryPrice') },
+        { key: 'add1', label: t('colAddLevel') },
+        { key: 'clear', label: t('colClearPrice') },
+        { key: 'clrdist', label: t('colClearDist') },
         { key: 'advice', label: t('colAdvice') },
         { key: 'action', label: t('colAction') },
       ]
+      // 建仓 / 加仓 / 清仓价位：一次请求拿全部持仓，接口按 4 路并发抓行情+日线。
+      const [plans, setPlans] = React.useState({})
+      const [levelsState, setLevelsState] = React.useState('idle')
+      const codesKey = positions.map((row) => row.code).join(',')
+      React.useEffect(() => {
+        if (codesKey === '') {
+          setPlans({})
+          setLevelsState('idle')
+          return undefined
+        }
+        let alive = true
+        setLevelsState('loading')
+        request('positions/levels', { codes: codesKey.split(',') })
+          .then((value) => {
+            if (!alive) return
+            setPlans(value?.items ?? {})
+            setLevelsState('ready')
+          })
+          .catch(() => {
+            if (alive) setLevelsState('failed')
+          })
+        return () => {
+          alive = false
+        }
+      }, [codesKey])
+      const levelCell = (row, key, hint) => {
+        const plan = plans[row.code]
+        let label = '—'
+        if (plan !== undefined && plan.error === undefined) {
+          const value = Number(plan[key])
+          if (Number.isFinite(value) && value > 0) label = currency(value)
+        } else if (plan === undefined && levelsState === 'loading') {
+          label = '…'
+        }
+        const anchor = plan !== undefined && plan.error === undefined
+          ? plan.anchors?.[key === 'clear_price' ? 'stop' : key]
+          : plan?.error
+        return h('td', {
+          key,
+          style: cellStyle(),
+          title: [hint, anchor, levelsState === 'failed' ? t('levelsFailed') : null]
+            .filter((part) => typeof part === 'string' && part !== '')
+            .join(' · '),
+        }, label)
+      }
+      const clearDistance = (row) => {
+        const last = Number(row.last_price)
+        const clear = Number(plans[row.code]?.clear_price)
+        if (!Number.isFinite(last) || last <= 0 || !Number.isFinite(clear) || clear <= 0) return '—'
+        return percent(Math.round(((last - clear) / last) * 10000) / 100)
+      }
       const cells = (row) => [
         h('td', { key: 'code', style: cellStyle('left') }, row.code),
         h('td', { key: 'name', style: cellStyle('left') }, row.name || '—'),
@@ -1001,8 +1072,10 @@ window.__ModuleLoader__.load({
           key: 'tpnl',
           style: { ...cellStyle(), color: toneOf(row.realized_pnl ?? 0) },
         }, Number(row.realized_pnl) === 0 ? '—' : signedCurrency(row.realized_pnl)),
-        h('td', { key: 'stop', style: cellStyle() }, currency(row.stop)),
-        h('td', { key: 'dist', style: cellStyle() }, percent(row.stop_distance_pct)),
+        levelCell(row, 'trial', t('levelTrialHint')),
+        levelCell(row, 'add1', t('levelAddHint')),
+        levelCell(row, 'clear_price', t('levelClearHint')),
+        h('td', { key: 'clrdist', style: cellStyle() }, clearDistance(row)),
         h('td', { key: 'advice', style: cellStyle() }, h(AdviceBadge, {
           t,
           action: verdicts?.[row.code]?.action,
@@ -1100,6 +1173,12 @@ window.__ModuleLoader__.load({
             style: { fontSize: 13, fontWeight: 600, color: metric.tone ?? palette.label },
           }, metric.value),
         ]))),
+        levelsState === 'failed'
+          ? h('div', {
+            key: 'levels-failed',
+            style: { fontSize: 12, color: palette.secondary },
+          }, t('levelsFailed'))
+          : null,
       ])
     }
 

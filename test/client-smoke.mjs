@@ -118,6 +118,15 @@ const t = (key, vars) => {
     colPnlPct: '盈亏率',
     colStopPrice: '止损价',
     colStopDist: '距止损',
+    colEntryPrice: '建仓价',
+    colAddLevel: '加仓价',
+    colClearPrice: '清仓价',
+    colClearDist: '距清仓',
+    levelsLoading: '价位计算中…',
+    levelsFailed: '价位不可用（行情接口暂时失败），稍后刷新再试。',
+    levelTrialHint: '建仓价 = 回踩均线支撑的试仓价：清仓后重新上车按这个价',
+    levelAddHint: '加仓价 = 回踩试仓价不破后的加仓档',
+    levelClearHint: '清仓价 = 结构止损与成本×0.93 取较高者，跌破即清仓',
     colAction: '操作',
     close: '清仓',
     closeTitle: '清仓 {code}',
@@ -554,6 +563,31 @@ responses.set('ledger', {
   count: 1,
   ledger_path: 'C:/x/ledger.json',
 })
+// 三个动作价位：建仓 = 试仓价，加仓 = 试仓下方一档，清仓 = 结构止损与成本×0.93 取较高者。
+// 路由是 positions/levels，假 fetch 按 URL 最后一段取名，所以 key 是 levels。
+responses.set('levels', {
+  items: {
+    '600519': {
+      code: '600519',
+      price: 1613,
+      trial: 1572.9,
+      add1: 1526.7,
+      add2: 1488.3,
+      reduce: 1653.1,
+      structure_stop: 1500.1,
+      cost_stop: 1441.5,
+      clear_price: 1500.1,
+      anchors: {
+        trial: '回踩 MA5 1572.90',
+        add1: 'MA10 1526.70',
+        add2: 'MA20 1488.30',
+        reduce: '20 日平台高点 1653.10',
+        stop: '跌破 20 日平台下沿 1500.10',
+      },
+      sanity: { code: 'ok', note: '' },
+    },
+  },
+})
 
 const positionsTab = findAll(tree, (node) => node.type === 'button' && textOf(node) === '我的持仓')[0]
 positionsTab.props.onClick()
@@ -567,26 +601,32 @@ text = await settle()
 // the first draw; the harness needs one more flush to run it.
 runEffects()
 text = await settle()
-assert.match(text, /止损价/)
-assert.match(text, /距止损/)
+assert.match(text, /建仓价/)
+assert.match(text, /加仓价/)
+assert.match(text, /清仓价/)
+assert.match(text, /距清仓/)
+// 三个动作价位来自 Host 的 /positions/levels，而不是页面自己算的。
+assert.match(text, /1,572\.90/, '建仓价 comes from the plan')
+assert.match(text, /1,526\.70/, '加仓价 comes from the plan')
+assert.match(text, /1,500\.10/, '清仓价 is the higher of the structure stop and cost × 0.93')
+assert.match(text, /\+7\.00%/, 'distance to the exit price is computed from the live price')
 // Each held row paints the verdict fetched from /analyze, before any click.
 assert.match(text, /建议加仓/, 'held row carries its own advice badge')
 assert.match(text, /总市值/)
 assert.match(text, /最大单一持仓占比/)
 assert.match(text, /12,600\.00/)
-assert.match(text, /10\.63%/)
 assert.match(text, /清仓/)
 
 // 表头和数据列必须用同一套对齐：早前表头统一 textAlign:left，而数字单元格靠右，
 // 结果「数量」「成本」这些标题看着落在了数字左边。这里逐列比对，回归一次就失败。
 const positionsTable = findAll(tree, (node) => node.type === 'table'
   && textOf(node).includes('数量')
-  && textOf(node).includes('距止损'))[0]
+  && textOf(node).includes('距清仓'))[0]
 assert.ok(positionsTable, 'the positions table is rendered')
 const headCells = findAll(findAll(positionsTable, (node) => node.type === 'tr')[0], (node) => node.type === 'th')
 const bodyRow = findAll(positionsTable, (node) => node.type === 'tr')
   .find((row) => findAll(row, (node) => node.type === 'td').length === headCells.length)
-assert.equal(headCells.length, 12, 'positions table keeps its 12 columns')
+assert.equal(headCells.length, 14, 'positions table gained the three action prices')
 assert.deepEqual(
   headCells.map((cell) => cell.props.style.textAlign ?? 'right'),
   findAll(bodyRow, (node) => node.type === 'td').map((cell) => cell.props.style.textAlign ?? 'right'),

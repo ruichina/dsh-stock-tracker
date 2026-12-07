@@ -169,6 +169,12 @@ function stubFetch(url) {
       { f12: 'HSI', f14: '恒生指数', f2: '20000', f3: '0.4' },
     ] } })
   }
+  if (text.includes('qt.gtimg.cn')) {
+    const fields = new Array(60).fill('0')
+    fields[1] = '测试银行'; fields[3] = '12.34'; fields[5] = '12.10'; fields[32] = '1.5'; fields[37] = '12345'; fields[38] = '1.2'; fields[39] = '6'; fields[46] = '0.8'
+    const bytes = new TextEncoder().encode(`v_sh600000="${fields.join('~')}"`)
+    return { ok: true, status: 200, arrayBuffer: async () => bytes.buffer }
+  }
   throw new Error(`unexpected url: ${text}`)
 }
 
@@ -219,6 +225,34 @@ check('each candidate carries five 0-2 dimension scores and a 0-10 total', () =>
   assert.deepEqual(scores, [...scores].sort((a, b) => b - a))
 })
 
+check('score_total is absolute: the pool percentile only tilts it by ±0.5', () => {
+  // 这一条盯着 0.31.0 之前的坑：当时 total 取的是池内百分位，池子一小
+  // 后半段的票必然掉到 5 分以下、整行消失。现在 total 必须贴着五维绝对分走。
+  for (const candidate of result.candidates) {
+    const absolute = Object.entries(candidate.scores)
+      .reduce((acc, [key, value]) => acc + value * DIMENSION_WEIGHTS[key], 0) * 5
+    assert.ok(
+      Math.abs(candidate.weighted_score - absolute) < 1e-6,
+      `weighted_score ${candidate.weighted_score} vs ${absolute}`,
+    )
+    // ±0.5 的因子微调 + 外盘 0 分的 −1，除此以外分数不该再被池子大小改写。
+    assert.ok(
+      Math.abs(candidate.score_total - candidate.weighted_score) <= 1.5,
+      `total ${candidate.score_total} drifts from absolute ${candidate.weighted_score}`,
+    )
+    assert.equal(typeof candidate.relative_heat, 'number')
+    assert.ok(candidate.relative_heat >= 0 && candidate.relative_heat <= 100, `heat ${candidate.relative_heat}`)
+  }
+})
+
+check('a two-stock pool still lists the weaker name instead of cutting it at the floor', () => {
+  // 000001 各项都弱于 600519；按池内百分位它必然是 0 分位，按绝对分它该照常入列。
+  const codes = result.candidates.map((candidate) => candidate.code)
+  assert.ok(codes.includes('000001'), `000001 dropped: ${codes.join(',')}`)
+  const weak = result.candidates.find((candidate) => candidate.code === '000001')
+  assert.ok(weak.score_total >= 5, `000001 total ${weak.score_total}`)
+})
+
 check('capital comes from the free Sina flow endpoint, not a blocked one', () => {
   // With the Sina stub in place the capital dimension must see real 主力净流入,
   // and no enrichment warning may report 资金流接口不可用.
@@ -226,6 +260,21 @@ check('capital comes from the free Sina flow endpoint, not a blocked one', () =>
     assert.ok(!candidate.reasons.capital.includes('资金数据缺失'), candidate.reasons.capital)
   }
   assert.ok(!result.warnings.some((line) => line.includes('资金流接口不可用')), JSON.stringify(result.warnings))
+})
+
+check('the trend and capital reasons speak the same language as their scores', () => {
+  // 绝对分改造把 trend/capital 换成了规则函数，理由若仍抄因子模型的原始值，
+  // 就会出现「趋势 2 分、理由写着距高点 −45%」。这条盯住两者同源。
+  for (const candidate of result.candidates) {
+    assert.match(candidate.reasons.trend, /多头排列|站在 MA20 上方|跌破 MA20|日线不足 21 根/,
+      `trend ${candidate.scores.trend}: ${candidate.reasons.trend}`)
+    assert.match(candidate.reasons.capital, /主力净流入占成交额|资金数据缺失/,
+      `capital ${candidate.scores.capital}: ${candidate.reasons.capital}`)
+    // 满分维度不该出现在「没给分」的风险清单里。
+    if (candidate.scores.trend === 2) {
+      assert.ok(!candidate.detail.risk.some((line) => line.startsWith('趋势没给分')), candidate.detail.risk.join('|'))
+    }
+  }
 })
 
 check('each candidate explains its opportunity and its risk', () => {
@@ -310,6 +359,22 @@ check('excludeHeld drops codes already held and counts them', () => {
   assert.equal(heldOnly.exclude_held, true)
   assert.equal(heldOnly.counts.held_hidden, 1)
   assert.equal(heldOnly.candidates.some((row) => row.code === '600519'), false)
+})
+
+const outsideHeld = await scan({
+  settings: heldSettings,
+  fetchImpl: stubFetch,
+  now: NOW,
+  holdings: [{ code: '600000', price: 12 }],
+  limit: 3,
+})
+check('a held stock off the ranking boards still reaches the list', () => {
+  const row = outsideHeld.candidates.find((candidate) => candidate.code === '600000')
+  assert.ok(row !== undefined, 'held 600000 was dropped from the candidates')
+  assert.equal(row.held, true)
+  assert.equal(row.price, 12.34)
+  // Positions take the first slots even under a tight limit.
+  assert.ok(outsideHeld.candidates.length <= 3, `candidates ${outsideHeld.candidates.length}`)
 })
 
 check('levels carry anchors, ATR and a sizing hint', () => {
