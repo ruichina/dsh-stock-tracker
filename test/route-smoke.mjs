@@ -47,6 +47,7 @@ process.env.DSH_STOCK_TRACKER_LEDGER = join(dir, 'ledger.json')
 process.env.DSH_STOCK_TRACKER_SETTINGS = join(dir, 'settings.json')
 
 const { apply } = await import('../index.js')
+const { StockLedger } = await import('../lib/ledger.js')
 
 
 function fakeResponse(url) {
@@ -93,12 +94,13 @@ const ctx = {
 
 apply(ctx)
 
-assert.equal(tools.length, 10, 'ten tools register')
+assert.equal(tools.length, 11, 'eleven tools register')
 assert.deepEqual(
   tools.map((tool) => tool.name).sort(),
-  ['ledger_view', 'market_view', 'stock_calibrate', 'stock_close', 'stock_edit', 'stock_open', 'stock_reduce', 'stock_refresh', 'stock_review', 'stock_scan'],
+  ['ledger_view', 'market_view', 'stock_calibrate', 'stock_close', 'stock_edit', 'stock_open', 'stock_reduce', 'stock_refresh', 'stock_remove', 'stock_review', 'stock_scan'],
 )
-assert.equal(routes.length, 15, 'every page route registers')
+assert.equal(routes.length, 16, 'every page route registers')
+assert.ok(routes.find((item) => item.path === '/api/dsh-stock-tracker/remove'), 'remove route is registered')
 const route = routes.find((item) => item.path === '/api/dsh-stock-tracker/ledger')
 assert.ok(routes.find((item) => item.path === '/api/dsh-stock-tracker/review'), 'review route is registered')
 assert.deepEqual(
@@ -190,6 +192,21 @@ assert.equal(closed.value.record.hold_days >= 1, true)
 assert.deepEqual(closed.value.totals, { cost: 0, market_value: 0, pnl: 0, pnl_pct: 0, realized_pnl: 0 })
 assert.equal(closed.value.history.count, 1)
 assert.equal(closed.value.history.win_rate, 100)
+
+// /remove deletes a row outright: no history entry, no realised P/L, and the
+// cross-site fence applies like every other write route.
+const removeRoute = routes.find((item) => item.path === '/api/dsh-stock-tracker/remove')
+assert.ok(removeRoute, 'remove route registers')
+assert.equal((await removeRoute.fetch(crossSite('http://localhost/x'))).status, 403)
+await new StockLedger(process.env.DSH_STOCK_TRACKER_LEDGER)
+  .open({ code: '600519', price: 1600, quantity: 100, name: '贵州茅台' })
+const removed = await (await removeRoute.fetch(fakeRequest({ code: '600519' }))).json()
+assert.equal(removed.ok, true)
+assert.equal(removed.value.removed, true)
+assert.equal(removed.value.code, '600519')
+assert.equal(removed.value.count, 0)
+const afterRemove = await (await historyRoute.fetch(fakeRequest({}))).json()
+assert.equal(afterRemove.value.summary.count, 1, 'remove does not write a new history row')
 
 const emptied = await (await route.fetch(new Request('http://localhost/x', { method: 'POST' }))).json()
 assert.equal(emptied.value.count, 0)

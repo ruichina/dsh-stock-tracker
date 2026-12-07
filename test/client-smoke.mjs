@@ -132,6 +132,11 @@ const t = (key, vars) => {
     closeTitle: '清仓 {code}',
     closePrice: '清仓价',
     confirmClose: '确认清仓',
+    removeShares: '删除',
+    removeTitle: '删除持仓 {code}',
+    removeHint: '直接从台账移除这条持仓：不写入历史、不计算已实现盈亏。此操作不可撤销，确认删除吗？',
+    removing: '删除中…',
+    confirmRemove: '确认删除',
     totalValue: '总市值',
     totalCost: '总成本',
     totalPnl: '总浮盈',
@@ -475,6 +480,18 @@ responses.set('analyze', {
 
 const rows = findAll(tree, (node) => node.type === 'tr' && typeof node.props?.onClick === 'function')
 assert.equal(rows.length, 2, 'both candidate rows are selectable')
+
+// 现价 cell is bold and tinted by direction: red for up, green for down.
+const priceCell = (row) => findAll(row, (node) => node.type === 'td'
+  && /^(1,613\.00|10\.20)$/.test(textOf(node).trim()))[0]
+const upPrice = priceCell(rows[0])
+const downPrice = priceCell(rows[1])
+assert.ok(upPrice && downPrice, 'each row renders a price cell')
+assert.equal(upPrice.props.style.fontWeight, 700, '现价 is bold')
+assert.equal(downPrice.props.style.fontWeight, 700, '现价 is bold on a down day too')
+assert.match(String(upPrice.props.style.color), /state-error/, '涨 → 红')
+assert.match(String(downPrice.props.style.color), /state-success/, '跌 → 绿')
+
 rows[0].props.onClick()
 text = await settle()
 assert.match(text, /加仓/, 'the candidate opens the same live verdict the positions tab uses')
@@ -823,6 +840,24 @@ text = await settle()
 const addCall = calls.find((call) => call.route === 'open' && call.body.quantity === 100)
 assert.ok(addCall, 'add shares reuses the /open route')
 assert.equal(addCall.body.code, '600519')
+
+/* -------------------------------------------------------------- remove flow */
+
+// The delete button is present on each row and is distinct from 清仓.
+const deleteButton = findAll(tree, (node) => node.type === 'button' && textOf(node) === '删除')[0]
+assert.ok(deleteButton, 'each position row offers a 删除 button')
+
+responses.set('remove', { removed: true, code: '600519', totals: {}, count: 0 })
+deleteButton.props.onClick({ stopPropagation() {} })
+text = await settle()
+assert.match(text, /删除持仓 600519/, 'delete asks for confirmation first')
+assert.match(text, /不写入历史/, 'the dialog states no history entry is written')
+findAll(tree, (node) => node.type === 'form')[0].props.onSubmit({ preventDefault() {} })
+text = await settle()
+const removeCall = calls.find((call) => call.route === 'remove')
+assert.ok(removeCall, 'remove route is called')
+assert.deepEqual(removeCall.body, { code: '600519' })
+assert.doesNotMatch(text, /删除持仓 600519/, 'dialog closes after a successful remove')
 
 /* ------------------------------------------------------------ manual add */
 

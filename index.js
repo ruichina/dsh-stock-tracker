@@ -856,11 +856,57 @@ export function apply(ctx, config) {
       },
     })))
 
+    disposers.push(ctx.tools.register(defineTool({
+      name: 'stock_remove',
+      description:
+        '从台账里彻底删除一只持仓：直接移除，不写历史（closed）、不计算已实现盈亏。'
+        + '用于删掉录错的或不再跟踪的一行；与「清仓」不同——清仓会按卖价结算并写入历史。'
+        + '该代码没有持仓时返回明确错误。和网页持仓表里的「删除」按钮调用同一个 ledger.remove() 方法。',
+      parameters: {
+        code: {
+          type: 'string',
+          description: '6 位股票代码，如 "600519"、"000001"（必须带前导零）。',
+          required: true,
+        },
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            ok: { type: 'boolean', required: true },
+            removed: { type: 'boolean' },
+            code: { type: 'string' },
+            totals: { type: 'json' },
+            count: { type: 'integer' },
+            ledger_path: LEDGER_PATH_PROP,
+            error: ERROR_PROP,
+          },
+        },
+        render: renderJson,
+      },
+      execute: async (args) => {
+        try {
+          const result = await ledger.remove({ code: args?.code })
+          return {
+            ok: true,
+            removed: result.removed,
+            code: result.code,
+            totals: result.totals,
+            count: result.count,
+            ledger_path: ledger.file,
+          }
+        } catch (error) {
+          return failure(ctx, error)
+        }
+      },
+    })))
+
     ctx.logger?.info?.('dsh-stock-tracker: ledger at %s', ledger.file)
     return () => {
       for (const dispose of disposers.splice(0)) dispose?.()
     }
-  }, 'dsh-stock-tracker: stock_open, stock_refresh, ledger_view, stock_close, stock_reduce, stock_edit, stock_scan, stock_calibrate, stock_review and market_view tools')
+  }, 'dsh-stock-tracker: stock_open, stock_refresh, ledger_view, stock_close, stock_reduce, stock_edit, stock_remove, stock_scan, stock_calibrate, stock_review and market_view tools')
 
   // The settings page is a pure reader: one route, no writes, same numbers as
   // ledger_view. Registered on the authenticated Web channel so it inherits the
@@ -1253,6 +1299,32 @@ export function apply(ctx, config) {
           return jsonResponse({
             ok: false,
             error: { code: error?.code ?? 'CLOSE_FAILED', message: error?.message ?? String(error) },
+          })
+        }
+      },
+    }))
+
+    // Delete a position outright (no history, no realised P/L): the same
+    // ledger.remove() method the stock_remove tool uses.
+    disposers.push(registry.register({
+      path: `${API_PREFIX}/remove`,
+      methods: ['POST'],
+      requestBody: 'buffered',
+      fetch: async (request) => {
+        try {
+          if (!sameOrigin(request)) {
+            return jsonResponse({ ok: false, error: { code: 'FORBIDDEN', message: '拒绝跨站写入台账' } }, 403)
+          }
+          const body = await readJsonBody(request)
+          const result = await ledger.remove({ code: body?.code })
+          return jsonResponse({
+            ok: true,
+            value: { ...result, ledger_path: ledger.file },
+          })
+        } catch (error) {
+          return jsonResponse({
+            ok: false,
+            error: { code: error?.code ?? 'REMOVE_FAILED', message: error?.message ?? String(error) },
           })
         }
       },
