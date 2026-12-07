@@ -225,6 +225,34 @@ check('each candidate carries five 0-2 dimension scores and a 0-10 total', () =>
   assert.deepEqual(scores, [...scores].sort((a, b) => b - a))
 })
 
+check('score_total is absolute: the pool percentile only tilts it by ±0.5', () => {
+  // 这一条盯着 0.31.0 之前的坑：当时 total 取的是池内百分位，池子一小
+  // 后半段的票必然掉到 5 分以下、整行消失。现在 total 必须贴着五维绝对分走。
+  for (const candidate of result.candidates) {
+    const absolute = Object.entries(candidate.scores)
+      .reduce((acc, [key, value]) => acc + value * DIMENSION_WEIGHTS[key], 0) * 5
+    assert.ok(
+      Math.abs(candidate.weighted_score - absolute) < 1e-6,
+      `weighted_score ${candidate.weighted_score} vs ${absolute}`,
+    )
+    // ±0.5 的因子微调 + 外盘 0 分的 −1，除此以外分数不该再被池子大小改写。
+    assert.ok(
+      Math.abs(candidate.score_total - candidate.weighted_score) <= 1.5,
+      `total ${candidate.score_total} drifts from absolute ${candidate.weighted_score}`,
+    )
+    assert.equal(typeof candidate.relative_heat, 'number')
+    assert.ok(candidate.relative_heat >= 0 && candidate.relative_heat <= 100, `heat ${candidate.relative_heat}`)
+  }
+})
+
+check('a two-stock pool still lists the weaker name instead of cutting it at the floor', () => {
+  // 000001 各项都弱于 600519；按池内百分位它必然是 0 分位，按绝对分它该照常入列。
+  const codes = result.candidates.map((candidate) => candidate.code)
+  assert.ok(codes.includes('000001'), `000001 dropped: ${codes.join(',')}`)
+  const weak = result.candidates.find((candidate) => candidate.code === '000001')
+  assert.ok(weak.score_total >= 5, `000001 total ${weak.score_total}`)
+})
+
 check('capital comes from the free Sina flow endpoint, not a blocked one', () => {
   // With the Sina stub in place the capital dimension must see real 主力净流入,
   // and no enrichment warning may report 资金流接口不可用.

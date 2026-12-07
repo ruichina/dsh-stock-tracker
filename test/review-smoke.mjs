@@ -92,6 +92,54 @@ await check('summary splits wins and losses and computes payoff', () => {
   assert.equal(summary.payoff, 1.2)
 })
 
+await check('a benchmark series turns forward returns into excess returns', async () => {
+  // 个股从 10 → 11（+10%），沪深300 同期 4000 → 4100（+2.5%），超额应是 7.5。
+  const rows = await forwardReturns({
+    records: [{ date: '2026-12-01', code: '600000', tier: 'open', score: 8.4, price: 10 }],
+    horizon: 2,
+    fetchImpl: fakeFetch({
+      '600000': bars(['2026-12-01', '2026-12-02', '2026-12-03'], [10, 10.5, 11]),
+      '000300': bars(['2026-12-01', '2026-12-02', '2026-12-03'], [4000, 4050, 4100]),
+    }),
+  })
+  assert.equal(rows[0].forward_pct, 10)
+  assert.equal(rows[0].benchmark_pct, 2.5)
+  assert.equal(rows[0].excess_pct, 7.5)
+})
+
+await check('a missing benchmark leaves the excess null instead of inventing zero', async () => {
+  const rows = await forwardReturns({
+    records: [{ date: '2026-12-01', code: '600000', tier: 'open', price: 10 }],
+    horizon: 2,
+    fetchImpl: fakeFetch({ '600000': bars(['2026-12-01', '2026-12-02', '2026-12-03'], [10, 10.5, 11]) }),
+  })
+  assert.equal(rows[0].forward_pct, 10)
+  assert.equal(rows[0].benchmark_pct, null)
+  assert.equal(rows[0].excess_pct, null)
+})
+
+await check('summary buckets scores, counts horizons and brackets the win rate', () => {
+  const summary = summarizeReturns([
+    { forward_pct: 6, forward_pct_5: 6, forward_pct_10: 8, forward_pct_20: 12, score: 8.5, excess_pct: 4 },
+    { forward_pct: 3, forward_pct_5: 3, forward_pct_10: 2, forward_pct_20: 5, score: 7.4, excess_pct: 1 },
+    { forward_pct: -4, forward_pct_5: -4, forward_pct_10: -6, forward_pct_20: -2, score: 6.8, excess_pct: -6 },
+    { forward_pct: -6, forward_pct_5: -6, forward_pct_10: -5, forward_pct_20: -9, score: 6.2, excess_pct: -7 },
+  ])
+  // 分数越高、前向收益越高：四段均值必须是单调下降的。
+  const averages = summary.by_bucket.map((bucket) => bucket.avg_return)
+  assert.deepEqual(summary.by_bucket.map((bucket) => bucket.count), [1, 1, 1, 1])
+  assert.deepEqual(averages, [6, 3, -4, -6])
+  assert.equal(summary.multi_horizon.d5.count, 4)
+  // d10 均值 (8 + 2 - 6 - 5) / 4 = -0.25，库里 round 默认两位小数
+  assert.equal(summary.multi_horizon.d10.avg_return, -0.25, `d10 ${summary.multi_horizon.d10.avg_return}`)
+  assert.equal(summary.multi_horizon.d20.win_rate, 50)
+  assert.equal(summary.avg_excess, -2)
+  assert.equal(summary.excess_win_rate, 50)
+  const [low, high] = summary.win_rate_ci
+  assert.ok(low <= summary.win_rate && summary.win_rate <= high, `ci ${low}-${high} vs ${summary.win_rate}`)
+  assert.ok(low >= 0 && high <= 100, `ci out of range ${low}-${high}`)
+})
+
 await check('empty history says "no evidence" instead of 0% win rate', () => {
   const summary = summarizeReturns([])
   assert.equal(summary.count, 0)
