@@ -47,7 +47,7 @@ import {
 } from './lib/settings.js'
 import { calibrateFromUniverse, scan } from './lib/scan.js'
 import { factorsPath, saveCalibration } from './lib/factor-store.js'
-import { analyzeStock } from './lib/analyze.js'
+import { analyzeStock, positionPlan } from './lib/analyze.js'
 
 export { Config }
 
@@ -903,6 +903,56 @@ export function apply(ctx, config) {
       },
     }))
 
+
+    // Per-position price plan for the positions table: 建仓价 / 加仓价 / 清仓价.
+    // One quote + daily bars per code, at most four in flight, so a 20-stock
+    // ledger does not burst the upstream endpoints. The plan itself is cached
+    // for a few minutes inside lib/analyze.js.
+    disposers.push(registry.register({
+      path: `${API_PREFIX}/positions/levels`,
+      methods: ['POST'],
+      requestBody: 'buffered',
+      fetch: async (request) => {
+        try {
+          const body = await readJsonBody(request)
+          const requested = Array.isArray(body?.codes) ? body.codes : []
+          const codes = []
+          for (const raw of requested) {
+            try {
+              const code = normalizeCode(raw)
+              if (!codes.includes(code)) codes.push(code)
+            } catch {
+              // A malformed code is skipped: the caller sends the ledger list.
+            }
+          }
+          const snapshot = await ledger.view()
+          const positions = new Map(snapshot.positions.map((position) => [position.code, position]))
+          const settings = resolveSettings(config)
+          const items = {}
+          const queue = codes.slice(0, 40)
+          const workers = Array.from({ length: Math.min(4, queue.length) }, async () => {
+            while (queue.length > 0) {
+              const code = queue.shift()
+              try {
+                items[code] = await positionPlan(code, {
+                  cost: positions.get(code)?.price,
+                  timeoutMs: settings.timeoutMs,
+                })
+              } catch (error) {
+                items[code] = { code, error: error?.message ?? String(error) }
+              }
+            }
+          })
+          await Promise.all(workers)
+          return jsonResponse({ ok: true, value: { items } })
+        } catch (error) {
+          return jsonResponse({
+            ok: false,
+            error: { code: error?.code ?? 'LEVELS_FAILED', message: error?.message ?? String(error) },
+          })
+        }
+      },
+    }))
 
     // Rank IC calibration: samples the live universe and rewrites factors.json.
     // The token, if any, stays on this machine — the response only carries weights.
