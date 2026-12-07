@@ -288,6 +288,15 @@ assert.ok(nav && panel, 'panel button and main panel register')
 assert.equal(nav.options.id, 'dsh-stock-tracker')
 assert.equal(panel.options.key, 'dsh-stock-tracker')
 
+responses.set('settings', {
+  provider: 'eastmoney',
+  maxCandidates: 40,
+  limit: 20,
+  cacheTtlMs: 600000,
+  timeoutMs: 10000,
+  autoRefreshSec: 0,
+})
+
 const element = panel.component({})
 pendingEffects = []
 let tree = resolve(element)
@@ -303,6 +312,25 @@ const settle = async () => {
   tree = resolve(element)
   return textOf(tree)
 }
+
+/* --------------------------------------------------------------- settings */
+
+const timeoutSelect = findAll(tree, (node) => node.type === 'select' && node.props?.key === 'timeout-select')[0]
+assert.ok(timeoutSelect, 'the header offers a request timeout picker')
+assert.equal(String(timeoutSelect.props.value), '10000', 'the picker reflects the host default of 10s')
+await settle()
+timeoutSelect.props.onChange({ target: { value: '20000' } })
+await settle()
+assert.ok(
+  calls.some((call) => call.route === 'settings' && call.body?.timeoutMs === 20000),
+  'picking a timeout writes it back to the host',
+)
+
+const autoSelect = findAll(tree, (node) => node.type === 'select' && node.props?.key === 'auto-select')[0]
+assert.ok(autoSelect, 'the header offers an auto refresh picker')
+assert.equal(String(autoSelect.props.value), '0', 'the stub asks for no auto refresh (a real timer would keep this test alive)')
+const autoOptions = findAll(autoSelect, (node) => node.type === 'option').map((node) => String(node.props.value))
+assert.ok(autoOptions.includes('10'), 'the picker offers the 10s default')
 
 /* -------------------------------------------------------------- recommend */
 
@@ -898,7 +926,7 @@ assert.match(text, /平均持有天数/)
 assert.match(text, /持有天数/)
 assert.match(text, /清仓日期/)
 assert.match(text, /100\.00%（1\/1）/)
-const monthSelect = findAll(tree, (node) => node.type === 'select')[0]
+const monthSelect = findAll(tree, (node) => node.type === 'select' && node.props?.key === 'month-select')[0]
 assert.ok(monthSelect, 'the history tab offers a month filter')
 monthSelect.props.onChange({ target: { value: '2026-11' } })
 await settle()
@@ -1031,4 +1059,4 @@ assert.equal(scanCall?.body?.exclude_held, true, 'toggling the switch re-scans w
 assert.equal(heldBox.props.checked, false, 'the switch reflects state before re-render only')
 assert.match(text, /只看未持仓/, 'the label survives the re-render')
 
-console.log('client smoke: 95 checks failed 0 — ok')
+console.log('client smoke: 99 checks failed 0 — ok')

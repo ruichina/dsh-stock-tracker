@@ -46,6 +46,10 @@ window.__ModuleLoader__.load({
       loadFailed: '页面渲染失败',
       retry: '重试',
       updatedAt: '更新',
+      timeoutLabel: '超时',
+      secondUnit: '秒',
+      autoLabel: '自动刷新',
+      autoOff: '不自动',
       scanFailed: '扫描失败',
       positionsFailed: '读取持仓失败',
       historyFailed: '读取历史失败',
@@ -237,6 +241,10 @@ window.__ModuleLoader__.load({
       loadFailed: 'Page failed to render',
       retry: 'Retry',
       updatedAt: 'Updated',
+      timeoutLabel: 'Timeout',
+      secondUnit: 's',
+      autoLabel: 'Auto',
+      autoOff: 'Off',
       scanFailed: 'Scan failed',
       positionsFailed: 'Could not load positions',
       historyFailed: 'Could not load history',
@@ -433,12 +441,22 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** One fetcher for every route: unwraps the `{ok, value}` envelope. */
-    async function request(route, body) {
+    /**
+     * One fetcher for every route: unwraps the `{ok, value}` envelope.
+     * The ceiling sits well above the host's per-upstream timeout: a scan waits
+     * on several upstreams in sequence, so aborting at 20s cut off slow races.
+     */
+    async function request(route, body, options) {
+      const limit = Number.isFinite(options?.timeoutMs) ? options.timeoutMs : 60000
+      const get = options?.method === 'GET'
       const controller = new AbortController()
-      const timer = setTimeout(() => controller.abort(), 20000)
+      const timer = setTimeout(() => controller.abort(), limit)
       try {
-        const response = await fetch(`${API}/${route}`, {
+        const response = await fetch(`${API}/${route}`, get ? {
+          method: 'GET',
+          credentials: 'same-origin',
+          signal: controller.signal,
+        } : {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(body ?? {}),
@@ -563,6 +581,17 @@ window.__ModuleLoader__.load({
     const loadMarket = () => request('market', {})
 
     /* ---------------------------------------------------------------- atoms */
+
+    function selectStyle() {
+      return {
+        background: palette.layer2,
+        color: palette.label,
+        border: `1px solid ${palette.border}`,
+        borderRadius: 6,
+        padding: '3px 6px',
+        fontSize: 12,
+      }
+    }
 
     function buttonStyle(variant) {
       if (variant === 'primary') {
@@ -701,7 +730,7 @@ window.__ModuleLoader__.load({
         }, [
           h('span', { key: 'label' }, t('monthFilter')),
           h('select', {
-            key: 'select',
+            key: 'month-select',
             value: month ?? '',
             onChange: (event) => onMonthChange(event?.target?.value ?? ''),
             style: {
@@ -2174,10 +2203,28 @@ window.__ModuleLoader__.load({
       const [excludeHeld, setExcludeHeld] = React.useState(false)
       const [page, setPage] = React.useState(1)
       const [month, setMonth] = React.useState('')
+      const [settings, setSettings] = React.useState(null)
       const scan = useResource(loadScan)
       const positions = useResource(loadPositions)
       const history = useResource(loadHistory)
       const market = useResource(loadMarket)
+
+      // Effective host settings (timeout, auto refresh). Read once on mount; a
+      // write returns the same shape, so the select never drifts from the file.
+      React.useEffect(() => {
+        let cancelled = false
+        request('settings', undefined, { method: 'GET' })
+          .then((value) => { if (!cancelled) setSettings(value) })
+          .catch(() => {})
+        return () => { cancelled = true }
+      }, [])
+
+      const saveSetting = React.useCallback((patch) => {
+        setSettings((previous) => ({ ...(previous ?? {}), ...patch }))
+        request('settings', patch)
+          .then((value) => setSettings(value))
+          .catch(() => {})
+      }, [])
 
       const current = tab === 'recommend' ? scan
         : tab === 'positions' ? positions
@@ -2189,11 +2236,28 @@ window.__ModuleLoader__.load({
         else history.reload(month)
       }, [tab, excludeHeld, month, scan.reload, positions.reload, history.reload, market.reload])
 
+      const refreshRef = React.useRef(refresh)
+      refreshRef.current = refresh
+
       const toggleHeld = (value) => {
         setExcludeHeld(value)
         setPage(1)
         scan.reload(value)
       }
+
+      // Auto refresh: the interval comes from the host settings, so switching it
+      // in the header takes effect on the next tick without a page reload.
+      const autoSec = Number(settings?.autoRefreshSec)
+      React.useEffect(() => {
+        if (!Number.isFinite(autoSec) || autoSec <= 0) return undefined
+        const timer = setInterval(() => {
+          // A hidden tab keeps the timer but skips the work: nobody is reading
+          // the numbers, and a background scan still costs upstream calls.
+          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+          refreshRef.current()
+        }, autoSec * 1000)
+        return () => clearInterval(timer)
+      }, [autoSec])
 
       // A new scan re-ranks everything: staying on page 3 of the old ranking
       // would show a list that no longer means anything.
@@ -2508,6 +2572,38 @@ window.__ModuleLoader__.load({
               onClick: () => setManual(true),
               style: buttonStyle('primary'),
             }, t('manualAdd')) : null,
+            h('label', {
+              key: 'timeout',
+              title: t('timeoutLabel'),
+              style: { display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, color: palette.secondary, whiteSpace: 'nowrap' },
+            }, [
+              t('timeoutLabel'),
+              h('select', {
+                key: 'timeout-select',
+                value: String(settings?.timeoutMs ?? 10000),
+                onChange: (event) => saveSetting({ timeoutMs: Number(event?.target?.value) }),
+                style: selectStyle(),
+              }, [5000, 8000, 10000, 15000, 20000, 30000].map((value) => h('option', {
+                key: String(value),
+                value: String(value),
+              }, `${value / 1000}${t('secondUnit')}`))),
+            ]),
+            h('label', {
+              key: 'auto',
+              title: t('autoLabel'),
+              style: { display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, color: palette.secondary, whiteSpace: 'nowrap' },
+            }, [
+              t('autoLabel'),
+              h('select', {
+                key: 'auto-select',
+                value: String(settings?.autoRefreshSec ?? 10),
+                onChange: (event) => saveSetting({ autoRefreshSec: Number(event?.target?.value) }),
+                style: selectStyle(),
+              }, [0, 10, 30, 60, 120, 300].map((value) => h('option', {
+                key: String(value),
+                value: String(value),
+              }, value === 0 ? t('autoOff') : `${value}${t('secondUnit')}`))),
+            ]),
             h('span', {
               key: 'stamp',
               style: { fontSize: 12, color: palette.secondary, whiteSpace: 'nowrap' },

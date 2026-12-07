@@ -126,6 +126,14 @@ check('every verdict renders a one-liner and both evidence lists', () => {
 function fakeFetch(url) {
   const text = String(url);
   if (text.includes('ulist.np')) {
+    // The snapshot leg asks for one stock secid; the index leg asks for 100.* codes.
+    if (/secids=[01]\.600519/.test(text)) {
+      return Promise.resolve(json({
+        data: {
+          diff: [{ f2: 100, f3: 1.2, f8: 0.35, f9: 21, f12: '600519', f14: '贵州茅台', f20: 1.9e12, f23: 7.8, f100: '白酒Ⅱ' }],
+        },
+      }));
+    }
     return Promise.resolve(json({
       data: { diff: [{ f2: 2.1, f3: 0.44, f12: 'DJIA', f14: '道琼斯' }] },
     }));
