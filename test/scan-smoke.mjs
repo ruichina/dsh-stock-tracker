@@ -169,6 +169,12 @@ function stubFetch(url) {
       { f12: 'HSI', f14: '恒生指数', f2: '20000', f3: '0.4' },
     ] } })
   }
+  if (text.includes('qt.gtimg.cn')) {
+    const fields = new Array(60).fill('0')
+    fields[1] = '测试银行'; fields[3] = '12.34'; fields[5] = '12.10'; fields[32] = '1.5'; fields[37] = '12345'; fields[38] = '1.2'; fields[39] = '6'; fields[46] = '0.8'
+    const bytes = new TextEncoder().encode(`v_sh600000="${fields.join('~')}"`)
+    return { ok: true, status: 200, arrayBuffer: async () => bytes.buffer }
+  }
   throw new Error(`unexpected url: ${text}`)
 }
 
@@ -310,6 +316,22 @@ check('excludeHeld drops codes already held and counts them', () => {
   assert.equal(heldOnly.exclude_held, true)
   assert.equal(heldOnly.counts.held_hidden, 1)
   assert.equal(heldOnly.candidates.some((row) => row.code === '600519'), false)
+})
+
+const outsideHeld = await scan({
+  settings: heldSettings,
+  fetchImpl: stubFetch,
+  now: NOW,
+  holdings: [{ code: '600000', price: 12 }],
+  limit: 3,
+})
+check('a held stock off the ranking boards still reaches the list', () => {
+  const row = outsideHeld.candidates.find((candidate) => candidate.code === '600000')
+  assert.ok(row !== undefined, 'held 600000 was dropped from the candidates')
+  assert.equal(row.held, true)
+  assert.equal(row.price, 12.34)
+  // Positions take the first slots even under a tight limit.
+  assert.ok(outsideHeld.candidates.length <= 3, `candidates ${outsideHeld.candidates.length}`)
 })
 
 check('levels carry anchors, ATR and a sizing hint', () => {
