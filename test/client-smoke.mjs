@@ -121,12 +121,18 @@ const t = (key, vars) => {
     colEntryPrice: '建仓价',
     colAddLevel: '加仓价',
     colClearPrice: '清仓价',
+    colReducePrice: '减仓价',
+    colT: '适合做T',
     colClearDist: '距清仓',
     levelsLoading: '价位计算中…',
     levelsFailed: '价位不可用（行情接口暂时失败），稍后刷新再试。',
     levelTrialHint: '建仓价 = 回踩均线支撑的试仓价：清仓后重新上车按这个价',
     levelAddHint: '加仓价 = 回踩试仓价不破后的加仓档',
     levelClearHint: '清仓价 = 结构止损与成本×0.93 取较高者，跌破即清仓',
+    levelReduceHint: '减仓价 = 上方最近的 20 日平台高点（压力位）',
+    tSuitable: '适合',
+    tUnsuitable: '不适合',
+    tHint: '近 5 日平均振幅 ≥ 2% 时才适合做 T',
     colAction: '操作',
     close: '清仓',
     closeTitle: '清仓 {code}',
@@ -613,6 +619,7 @@ responses.set('levels', {
         stop: '跌破 20 日平台下沿 1500.10',
       },
       sanity: { code: 'ok', note: '' },
+      t: { suitable: true, swing_pct: 2.6, reason: '近 5 日平均振幅 2.6%：高抛参考 1633.96，回补参考 1592.04' },
     },
   },
 })
@@ -631,12 +638,16 @@ runEffects()
 text = await settle()
 assert.match(text, /建仓价/)
 assert.match(text, /加仓价/)
+assert.match(text, /减仓价/)
+assert.match(text, /适合做T/)
 assert.match(text, /清仓价/)
 assert.match(text, /距清仓/)
 // 三个动作价位来自 Host 的 /positions/levels，而不是页面自己算的。
 assert.match(text, /1,572\.90/, '建仓价 comes from the plan')
 assert.match(text, /1,526\.70/, '加仓价 comes from the plan')
+assert.match(text, /1,653\.10/, '减仓价 comes from the 20-day high in the plan')
 assert.match(text, /1,500\.10/, '清仓价 is the higher of the structure stop and cost × 0.93')
+assert.match(text, /适合/, 'the T column renders the host verdict')
 assert.match(text, /\+7\.00%/, 'distance to the exit price is computed from the live price')
 // Each held row paints the verdict fetched from /analyze, before any click.
 assert.match(text, /建议加仓/, 'held row carries its own advice badge')
@@ -654,7 +665,7 @@ assert.ok(positionsTable, 'the positions table is rendered')
 const headCells = findAll(findAll(positionsTable, (node) => node.type === 'tr')[0], (node) => node.type === 'th')
 const bodyRow = findAll(positionsTable, (node) => node.type === 'tr')
   .find((row) => findAll(row, (node) => node.type === 'td').length === headCells.length)
-assert.equal(headCells.length, 14, 'positions table gained the three action prices')
+assert.equal(headCells.length, 16, 'positions table gained the reduce price and the T column')
 assert.deepEqual(
   headCells.map((cell) => cell.props.style.textAlign ?? 'right'),
   findAll(bodyRow, (node) => node.type === 'td').map((cell) => cell.props.style.textAlign ?? 'right'),

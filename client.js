@@ -153,11 +153,17 @@ window.__ModuleLoader__.load({
       colAddLevel: '加仓价',
       colClearPrice: '清仓价',
       colClearDist: '距清仓',
+      colReducePrice: '减仓价',
+      colT: '适合做T',
       levelsLoading: '价位计算中…',
       levelsFailed: '价位不可用（行情接口暂时失败），稍后刷新再试。',
       levelTrialHint: '建仓价 = 回踩均线支撑的试仓价：清仓后重新上车按这个价',
       levelAddHint: '加仓价 = 回踩试仓价不破后的加仓档',
       levelClearHint: '清仓价 = 结构止损与成本×0.93 取较高者，跌破即清仓',
+      levelReduceHint: '减仓价 = 上方最近的 20 日平台高点（压力位）：到了先减一部分，不赌它一次突破',
+      tSuitable: '适合',
+      tUnsuitable: '不适合',
+      tHint: '近 5 日平均振幅 ≥ 2%，且现价不在清仓区时才适合做 T',
       colAction: '操作',
       colTPnl: '已做T盈亏',
       addShares: '加仓',
@@ -354,11 +360,17 @@ window.__ModuleLoader__.load({
       colAddLevel: 'Add at',
       colClearPrice: 'Exit at',
       colClearDist: 'To exit',
+      colReducePrice: 'Trim at',
+      colT: 'T-ready',
       levelsLoading: 'Pricing…',
       levelsFailed: 'Levels unavailable (quote endpoint failed). Refresh to retry.',
       levelTrialHint: 'Entry = pullback to the moving-average support; buy back here after an exit',
       levelAddHint: 'Add level = the deeper rung used once the entry holds',
       levelClearHint: 'Exit = the higher of the structure stop and cost × 0.93; exit when it breaks',
+      levelReduceHint: 'Trim at = the nearest 20-day high above; bank part of the position there instead of betting on a breakout',
+      tSuitable: 'Yes',
+      tUnsuitable: 'No',
+      tHint: 'T-ready needs a 5-day average amplitude of at least 2% and a price clear of the exit zone',
       colAction: 'Action',
       colTPnl: 'T P&L',
       addShares: 'Add',
@@ -1033,8 +1045,10 @@ window.__ModuleLoader__.load({
         { key: 'tpnl', label: t('colTPnl') },
         { key: 'trial', label: t('colEntryPrice') },
         { key: 'add1', label: t('colAddLevel') },
+        { key: 'reducep', label: t('colReducePrice') },
         { key: 'clear', label: t('colClearPrice') },
         { key: 'clrdist', label: t('colClearDist') },
+        { key: 't', label: t('colT') },
         { key: 'advice', label: t('colAdvice') },
         { key: 'action', label: t('colAction') },
       ]
@@ -1089,6 +1103,24 @@ window.__ModuleLoader__.load({
         if (!Number.isFinite(last) || last <= 0 || !Number.isFinite(clear) || clear <= 0) return '—'
         return percent(Math.round(((last - clear) / last) * 10000) / 100)
       }
+      // 是否适合做 T 由 Host 的 positionPlan 判定（振幅 + 是否已在清仓区），
+      // 页面只把结论和理由展示出来，规则不在这里再算一遍。
+      const tCell = (row) => {
+        const plan = plans[row.code]
+        const info = plan !== undefined && plan.error === undefined ? plan.t : null
+        if (info === undefined || info === null) {
+          return h('td', {
+            key: 't',
+            style: { ...cellStyle(), color: palette.secondary },
+            title: plan?.error ?? '',
+          }, plan === undefined && levelsState === 'loading' ? '…' : '—')
+        }
+        return h('td', {
+          key: 't',
+          style: { ...cellStyle(), color: info.suitable ? palette.up : palette.secondary },
+          title: info.reason ?? '',
+        }, info.suitable ? t('tSuitable') : t('tUnsuitable'))
+      }
       const cells = (row) => [
         h('td', { key: 'code', style: cellStyle('left') }, row.code),
         h('td', { key: 'name', style: cellStyle('left') }, row.name || '—'),
@@ -1103,8 +1135,10 @@ window.__ModuleLoader__.load({
         }, Number(row.realized_pnl) === 0 ? '—' : signedCurrency(row.realized_pnl)),
         levelCell(row, 'trial', t('levelTrialHint')),
         levelCell(row, 'add1', t('levelAddHint')),
+        levelCell(row, 'reduce', t('levelReduceHint')),
         levelCell(row, 'clear_price', t('levelClearHint')),
         h('td', { key: 'clrdist', style: cellStyle() }, clearDistance(row)),
+        tCell(row),
         h('td', { key: 'advice', style: cellStyle() }, h(AdviceBadge, {
           t,
           action: verdicts?.[row.code]?.action,

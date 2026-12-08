@@ -1,6 +1,6 @@
 process.env.DSH_STOCK_TRACKER_CACHE_TTL = '0'
 import assert from 'node:assert/strict';
-import { decideAction, analyzeStock, buildTPlan, ACTIONS } from '../lib/analyze.js';
+import { assessT, decideAction, analyzeStock, buildTPlan, ACTIONS } from '../lib/analyze.js';
 import { stopPrice } from '../lib/ledger.js';
 
 const quiet = () => {};
@@ -246,6 +246,30 @@ check('analyzeStock keeps working when the quote source is unreachable', async (
   assert.equal(analysis.price, 10);
   assert.ok(analysis.warnings.some((line) => line.includes('实时行情获取失败')));
   assert.ok(Object.keys(ACTIONS).includes(analysis.verdict.action));
+});
+
+// 做 T 的可行性是纯规则，单独测三种边界：够振幅、振幅不够、已在清仓区。
+cases.push({
+  name: 'assessT: 振幅够且在清仓区上方才适合做 T',
+  fn: () => {
+    const ok = assessT({ price: 100, swingPct: 3, clearPrice: 90 });
+    assert.equal(ok.suitable, true);
+    assert.equal(ok.swing_pct, 3);
+    assert.match(ok.reason, /高抛参考 101\.5/);
+    assert.match(ok.reason, /回补参考 98\.5/);
+
+    const thin = assessT({ price: 100, swingPct: 1.5, clearPrice: 90 });
+    assert.equal(thin.suitable, false);
+    assert.match(thin.reason, /振幅只有 1\.5%/);
+
+    const inExit = assessT({ price: 88, swingPct: 3, clearPrice: 90 });
+    assert.equal(inExit.suitable, false);
+    assert.match(inExit.reason, /清仓区/);
+
+    const noPrice = assessT({ price: 0, swingPct: 3, clearPrice: 90 });
+    assert.equal(noPrice.suitable, false);
+    assert.match(noPrice.reason, /没有可用现价/);
+  },
 });
 
 let passed = 0;
